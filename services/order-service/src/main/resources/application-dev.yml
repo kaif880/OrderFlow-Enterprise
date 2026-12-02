@@ -1,0 +1,27 @@
+spring:
+  datasource:
+    url: jdbc:postgresql://${ORDERFLOW_PG_HOST:localhost}:${ORDERFLOW_PG_PORT:5434}/${ORDERFLOW_ORDER_DB:orderflow_orders}
+    username: ${ORDERFLOW_ORDER_DB_USER:orderflow_order_user}
+    password: ${ORDERFLOW_ORDER_DB_PASSWORD}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+  flyway:
+    enabled: true
+    baseline-on-migrate: true
+  data:
+    redis:
+      host: ${ORDERFLOW_REDIS_HOST:localhost}
+      port: ${ORDERFLOW_REDIS_PORT:6380}
+      password: ${ORDERFLOW_REDIS_PASSWORD}
+  rabbitmq:
+    host: ${ORDERFLOW_RABBITMQ_HOST:localhost}
+    port: ${ORDERFLOW_RABBITMQ_AMQP_PORT:5673}
+    virtual-host: ${ORDERFLOW_RABBITMQ_VHOST:orderflow}
+    username: ${ORDERFLOW_RABBITMQ_USER:orderflow_broker}
+    password: ${ORDERFLOW_RABBITMQ_PASSWORD}
+
+orderflow:
+  service:
+    infrastructure-mode: DEV_DOCKER_INFRA

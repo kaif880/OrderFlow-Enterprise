@@ -1,0 +1,44 @@
+spring:
+  application:
+    name: payment-service
+
+server:
+  port: ${ORDERFLOW_PAYMENT_PORT:8084}
+  shutdown: graceful
+
+logging:
+  config: classpath:orderflow-logback.xml
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      show-details: always
+      probes:
+        enabled: true
+  info:
+    env:
+      enabled: true
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+
+orderflow:
+  service:
+    id: payment-service
+    display-name: Payment Service
+    version: 0.1.0-SNAPSHOT
+    phase: Phase 1 - Project Foundation
+    description: Simulated payment authorization, idempotent settlement, and refund compensation service
+    infrastructure-mode: CONFIGURED_ENV
+    capabilities:
+      - health-and-actuator
+      - openapi-spec
+      - correlation-tracing
+      - stateless-security-skeleton

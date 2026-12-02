@@ -1,0 +1,44 @@
+spring:
+  application:
+    name: auth-service
+
+server:
+  port: ${ORDERFLOW_AUTH_PORT:8081}
+  shutdown: graceful
+
+logging:
+  config: classpath:orderflow-logback.xml
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      show-details: always
+      probes:
+        enabled: true
+  info:
+    env:
+      enabled: true
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+
+orderflow:
+  service:
+    id: auth-service
+    display-name: Auth Service
+    version: 0.1.0-SNAPSHOT
+    phase: Phase 1 - Project Foundation
+    description: Identity, JWT issuance, RBAC roles, and session revocation service
+    infrastructure-mode: CONFIGURED_ENV
+    capabilities:
+      - health-and-actuator
+      - openapi-spec
+      - correlation-tracing
+      - stateless-security-skeleton

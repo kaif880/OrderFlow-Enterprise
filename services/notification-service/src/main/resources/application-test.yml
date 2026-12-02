@@ -1,0 +1,19 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:orderflow_notifications_test;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH
+    driver-class-name: org.h2.Driver
+    username: sa
+    password:
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+    open-in-view: false
+  flyway:
+    enabled: false
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.autoconfigure.amqp.RabbitAutoConfiguration
+
+orderflow:
+  service:
+    infrastructure-mode: TEST_H2_IN_MEMORY

@@ -1,0 +1,114 @@
+# OrderFlow Enterprise — Distributed Order & Inventory Management System
+
+OrderFlow Enterprise is a production-oriented distributed microservices platform built with **Java 21**, **Spring Boot 3.4**, **Spring Cloud Gateway**, **PostgreSQL**, **Redis**, **RabbitMQ**, and a **React + TypeScript + Tailwind CSS** operational console.
+
+> **Current Stage:** Phase 1 — Project Foundation Only. Service skeletons, API Gateway routing, standardized API contracts, isolated Docker Compose infrastructure, CI workflows, and the operations console foundation are implemented without synthetic business endpoints or fake telemetry.
+
+## Architecture Overview
+
+```mermaid
+flowchart LR
+    UI["Operations Console (React + TS :5174)"] --> GW["API Gateway (Spring Cloud Gateway :8080)"]
+    GW --> AUTH["Auth Service (:8081)"]
+    GW --> ORDER["Order Service (:8082)"]
+    GW --> INV["Inventory Service (:8083)"]
+    GW --> PAY["Payment Service (:8084)"]
+    GW --> NOTIF["Notification Service (:8085)"]
+
+    AUTH --> DB_AUTH[("PostgreSQL orderflow_auth :5434")]
+    ORDER --> DB_ORDER[("PostgreSQL orderflow_orders :5434")]
+    INV --> DB_INV[("PostgreSQL orderflow_inventory :5434")]
+    PAY --> DB_PAY[("PostgreSQL orderflow_payments :5434")]
+    NOTIF --> DB_NOTIF[("PostgreSQL orderflow_notifications :5434")]
+
+    AUTH --> REDIS[("Redis :6380")]
+    ORDER --> REDIS
+    INV --> REDIS
+
+    ORDER -.-> RMQ["RabbitMQ (:5673 / UI :15673)"]
+    INV -.-> RMQ
+    PAY -.-> RMQ
+    NOTIF -.-> RMQ
+```
+
+## Service & Port Matrix (Isolated from NexusRAG)
+
+| Component | Technology | Host Port | Data Ownership |
+| --- | --- | --- | --- |
+| Operations Console | React 18, TypeScript, Vite, Tailwind | `5174` | Stateless UI |
+| API Gateway | Spring Cloud Gateway (WebFlux) | `8080` | Stateless Edge |
+| Auth Service | Spring Boot MVC, Security, JPA, Redis | `8081` | `orderflow_auth` |
+| Order Service | Spring Boot MVC, JPA, Redis, RabbitMQ | `8082` | `orderflow_orders` |
+| Inventory Service | Spring Boot MVC, JPA, Redis, RabbitMQ | `8083` | `orderflow_inventory` |
+| Payment Service | Spring Boot MVC, JPA, RabbitMQ | `8084` | `orderflow_payments` |
+| Notification Service | Spring Boot MVC, JPA, RabbitMQ | `8085` | `orderflow_notifications` |
+| PostgreSQL 16 | `postgres:16.8-alpine` | `5434` | 5 isolated DBs & roles |
+| Redis 7 | `redis:7.4.2-alpine` | `6380` | Cache & distributed locks |
+| RabbitMQ 4 | `rabbitmq:4.0.7-management-alpine` | `5673` / `15673` | Async domain events (Phase 4+) |
+
+## Repository Structure
+
+```text
+orderflow-enterprise/
+├── .github/workflows/ci.yml
+├── docs/
+│   ├── API_CONVENTIONS.md
+│   ├── ARCHITECTURE.md
+│   ├── LOCAL_SETUP.md
+│   ├── PHASE_01_REPORT.md
+│   └── ROADMAP.md
+├── frontend/
+├── gateway/
+├── infrastructure/
+│   ├── postgres/init-databases.sh
+│   └── README.md
+├── libs/
+│   ├── common-contract/
+│   └── common-web/
+├── monitoring/
+│   ├── prometheus/prometheus.yml
+│   └── README.md
+├── scripts/
+│   ├── check-secrets.ps1
+│   ├── init-env.ps1
+│   ├── start-infra.ps1
+│   └── verify-health.ps1
+├── services/
+│   ├── auth-service/
+│   ├── inventory-service/
+│   ├── notification-service/
+│   ├── order-service/
+│   └── payment-service/
+├── .env.example
+├── .gitignore
+├── docker-compose.yml
+└── pom.xml
+```
+
+## Quick Start (Windows PowerShell)
+
+See [LOCAL_SETUP.md](docs/LOCAL_SETUP.md) for complete setup instructions, Maven Wrapper usage, Docker prerequisites, and coexistence details alongside NexusRAG.
+
+```powershell
+# 1. Generate local gitignored .env credentials
+pwsh ./scripts/init-env.ps1
+
+# 2. Validate & run all backend tests
+$env:JAVA_HOME = "C:\OpenJDK-21"
+.\mvnw.cmd -B test
+
+# 3. Install & build frontend
+Set-Location frontend
+npm install
+npx tsc --noEmit
+npm run lint
+npm run build
+```
+
+## Documentation Index
+
+- [Architecture Specification](docs/ARCHITECTURE.md)
+- [Delivery Roadmap (Phases 1–6)](docs/ROADMAP.md)
+- [Local Setup Guide](docs/LOCAL_SETUP.md)
+- [API & Error Conventions](docs/API_CONVENTIONS.md)
+- [Phase 1 Verification Report](docs/PHASE_01_REPORT.md)

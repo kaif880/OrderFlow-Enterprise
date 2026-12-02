@@ -1,0 +1,234 @@
+export interface NavItemConfig {
+  id: string;
+  label: string;
+  path: string;
+  section: 'Operations' | 'Platform & Governance';
+  plannedPhase: string;
+  ownerService: string;
+  description: string;
+  plannedCapabilities: string[];
+}
+
+export const NAV_ITEMS: NavItemConfig[] = [
+  {
+    id: 'overview',
+    label: 'Overview',
+    path: '/',
+    section: 'Operations',
+    plannedPhase: 'Phase 1 (Active)',
+    ownerService: 'api-gateway',
+    description: 'Live platform health, service topology, and infrastructure readiness across OrderFlow services.',
+    plannedCapabilities: [
+      'Real-time Actuator health aggregation via API Gateway',
+      'Service port, active profile, and infrastructure mode visibility',
+      'Honest phase readiness indicators without synthetic business metrics',
+    ],
+  },
+  {
+    id: 'orders',
+    label: 'Orders',
+    path: '/orders',
+    section: 'Operations',
+    plannedPhase: 'Phase 3',
+    ownerService: 'order-service (:8082)',
+    description: 'Distributed order lifecycle management, Saga state tracking, and idempotent order submission.',
+    plannedCapabilities: [
+      'Order creation with idempotency keys and correlation IDs',
+      'State transitions: PENDING, RESERVED, PAID, CONFIRMED, CANCELLED, COMPENSATING',
+      'Order timeline inspection and manual cancellation triggers',
+    ],
+  },
+  {
+    id: 'inventory',
+    label: 'Inventory',
+    path: '/inventory',
+    section: 'Operations',
+    plannedPhase: 'Phase 3',
+    ownerService: 'inventory-service (:8083)',
+    description: 'Real-time SKU stock levels, concurrent reservation locks, and safety thresholds.',
+    plannedCapabilities: [
+      'Available vs reserved vs committed stock visibility per SKU',
+      'Optimistic and pessimistic database locking diagnostics',
+      'Stock adjustment and reservation expiration tracking',
+    ],
+  },
+  {
+    id: 'warehouses',
+    label: 'Warehouses',
+    path: '/warehouses',
+    section: 'Operations',
+    plannedPhase: 'Phase 3',
+    ownerService: 'inventory-service (:8083)',
+    description: 'Multi-warehouse fulfillment topology, regional capacity, and stock allocation policies.',
+    plannedCapabilities: [
+      'Regional warehouse directory and active status',
+      'Multi-warehouse stock allocation and fallback routing',
+      'Capacity utilization and fulfillment SLA rules',
+    ],
+  },
+  {
+    id: 'payments',
+    label: 'Payments',
+    path: '/payments',
+    section: 'Operations',
+    plannedPhase: 'Phase 4',
+    ownerService: 'payment-service (:8084)',
+    description: 'Simulated payment authorization, capture, and compensating refund workflows.',
+    plannedCapabilities: [
+      'Deterministic simulated payment gateway outcomes',
+      'Idempotent payment intent tracking (no duplicate charges)',
+      'Automated refund compensation on Saga failure',
+    ],
+  },
+  {
+    id: 'transactions',
+    label: 'Transactions',
+    path: '/transactions',
+    section: 'Operations',
+    plannedPhase: 'Phase 4',
+    ownerService: 'order-service / payment-service',
+    description: 'Distributed Saga execution traces, step outcomes, and compensation ledger.',
+    plannedCapabilities: [
+      'End-to-end Saga orchestration step trace by correlation ID',
+      'Outbox relay delivery status and retry counters',
+      'Compensating transaction execution history',
+    ],
+  },
+  {
+    id: 'events',
+    label: 'Event Monitor',
+    path: '/events',
+    section: 'Platform & Governance',
+    plannedPhase: 'Phase 4 & Phase 5',
+    ownerService: 'RabbitMQ (:5673 / :15673)',
+    description: 'Asynchronous domain event stream, RabbitMQ queue depths, and outbox lag telemetry.',
+    plannedCapabilities: [
+      'Domain event stream (OrderCreated, StockReserved, PaymentCompleted)',
+      'Dead-letter queue (DLQ) inspection and replay controls',
+      'Consumer retry backoff and poison-message isolation',
+    ],
+  },
+  {
+    id: 'incidents',
+    label: 'Incidents',
+    path: '/incidents',
+    section: 'Platform & Governance',
+    plannedPhase: 'Phase 5 & Phase 6',
+    ownerService: 'notification-service (:8085)',
+    description: 'Failure recovery alerts, circuit breaker openings, and DLQ incident escalation.',
+    plannedCapabilities: [
+      'Failed Saga and DLQ escalation alerts',
+      'Automated retry exhaustion notifications',
+      'Incident acknowledgment and root-cause correlation links',
+    ],
+  },
+  {
+    id: 'audit-logs',
+    label: 'Audit Logs',
+    path: '/audit-logs',
+    section: 'Platform & Governance',
+    plannedPhase: 'Phase 2 & Phase 6',
+    ownerService: 'auth-service / all services',
+    description: 'Immutable administrative, security, and state-transition audit trails.',
+    plannedCapabilities: [
+      'Actor, role, timestamp, and correlation ID attribution',
+      'Security login, token revocation, and RBAC change records',
+      'Order and inventory mutation audit history',
+    ],
+  },
+  {
+    id: 'users-roles',
+    label: 'Users & Roles',
+    path: '/users-roles',
+    section: 'Platform & Governance',
+    plannedPhase: 'Phase 2',
+    ownerService: 'auth-service (:8081)',
+    description: 'Identity directory, RBAC role assignments, and JWT session management.',
+    plannedCapabilities: [
+      'Role-based access control (ADMIN, OPERATOR, WAREHOUSE_MANAGER, AUDITOR)',
+      'JWT access/refresh token lifecycle and Redis revocation',
+      'Service principal and operator provisioning',
+    ],
+  },
+  {
+    id: 'settings',
+    label: 'Settings',
+    path: '/settings',
+    section: 'Platform & Governance',
+    plannedPhase: 'Phase 1 (Active)',
+    ownerService: 'api-gateway / frontend',
+    description: 'Runtime endpoint configuration, isolated port map, and live gateway diagnostics.',
+    plannedCapabilities: [
+      'Configured API Gateway base URL and CORS origin inspection',
+      'Isolated service & infrastructure port assignments',
+      'Live connectivity diagnostics',
+    ],
+  },
+];
+
+export interface RegisteredServiceSpec {
+  serviceId: string;
+  displayName: string;
+  port: number;
+  database: string;
+  brokerUsage: string;
+  role: string;
+}
+
+export const REGISTERED_SERVICES: RegisteredServiceSpec[] = [
+  {
+    serviceId: 'api-gateway',
+    displayName: 'API Gateway',
+    port: 8080,
+    database: 'Stateless (None)',
+    brokerUsage: 'Edge HTTP / Health Probe',
+    role: 'Spring Cloud Gateway routing, correlation ID injection, CORS, health aggregation',
+  },
+  {
+    serviceId: 'auth-service',
+    displayName: 'Auth Service',
+    port: 8081,
+    database: 'orderflow_auth (:5434)',
+    brokerUsage: 'Redis (:6380)',
+    role: 'JWT authentication, RBAC roles, token revocation',
+  },
+  {
+    serviceId: 'order-service',
+    displayName: 'Order Service',
+    port: 8082,
+    database: 'orderflow_orders (:5434)',
+    brokerUsage: 'Redis + RabbitMQ',
+    role: 'Order lifecycle, Saga orchestration, transactional outbox',
+  },
+  {
+    serviceId: 'inventory-service',
+    displayName: 'Inventory Service',
+    port: 8083,
+    database: 'orderflow_inventory (:5434)',
+    brokerUsage: 'Redis + RabbitMQ',
+    role: 'Multi-warehouse stock, pessimistic/optimistic reservation locking',
+  },
+  {
+    serviceId: 'payment-service',
+    displayName: 'Payment Service',
+    port: 8084,
+    database: 'orderflow_payments (:5434)',
+    brokerUsage: 'RabbitMQ (:5673)',
+    role: 'Simulated payment authorization, idempotency, refund compensation',
+  },
+  {
+    serviceId: 'notification-service',
+    displayName: 'Notification Service',
+    port: 8085,
+    database: 'orderflow_notifications (:5434)',
+    brokerUsage: 'RabbitMQ (:5673)',
+    role: 'Operational alerts, delivery audit, dead-letter consumer',
+  },
+];
+
+export const INFRASTRUCTURE_ENDPOINTS = [
+  { name: 'PostgreSQL 16 (5 Isolated DBs)', endpoint: '127.0.0.1:5434', containerPort: '5432', volume: 'orderflow_postgres_data' },
+  { name: 'Redis 7 Cache & Locks', endpoint: '127.0.0.1:6380', containerPort: '6379', volume: 'orderflow_redis_data' },
+  { name: 'RabbitMQ 4 AMQP Broker', endpoint: '127.0.0.1:5673', containerPort: '5672', volume: 'orderflow_rabbitmq_data' },
+  { name: 'RabbitMQ Management Console', endpoint: 'http://127.0.0.1:15673', containerPort: '15672', volume: 'orderflow_rabbitmq_data' },
+];

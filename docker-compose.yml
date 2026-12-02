@@ -1,0 +1,97 @@
+name: orderflow-enterprise
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: orderflow-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${ORDERFLOW_PG_ADMIN_DB:-postgres}
+      POSTGRES_USER: ${ORDERFLOW_PG_ADMIN_USER:?Set ORDERFLOW_PG_ADMIN_USER in .env}
+      POSTGRES_PASSWORD: ${ORDERFLOW_PG_ADMIN_PASSWORD:?Set ORDERFLOW_PG_ADMIN_PASSWORD in .env}
+      ORDERFLOW_AUTH_DB: ${ORDERFLOW_AUTH_DB:-orderflow_auth}
+      ORDERFLOW_AUTH_DB_USER: ${ORDERFLOW_AUTH_DB_USER:-orderflow_auth_user}
+      ORDERFLOW_AUTH_DB_PASSWORD: ${ORDERFLOW_AUTH_DB_PASSWORD:?Set ORDERFLOW_AUTH_DB_PASSWORD in .env}
+      ORDERFLOW_ORDER_DB: ${ORDERFLOW_ORDER_DB:-orderflow_orders}
+      ORDERFLOW_ORDER_DB_USER: ${ORDERFLOW_ORDER_DB_USER:-orderflow_order_user}
+      ORDERFLOW_ORDER_DB_PASSWORD: ${ORDERFLOW_ORDER_DB_PASSWORD:?Set ORDERFLOW_ORDER_DB_PASSWORD in .env}
+      ORDERFLOW_INVENTORY_DB: ${ORDERFLOW_INVENTORY_DB:-orderflow_inventory}
+      ORDERFLOW_INVENTORY_DB_USER: ${ORDERFLOW_INVENTORY_DB_USER:-orderflow_inventory_user}
+      ORDERFLOW_INVENTORY_DB_PASSWORD: ${ORDERFLOW_INVENTORY_DB_PASSWORD:?Set ORDERFLOW_INVENTORY_DB_PASSWORD in .env}
+      ORDERFLOW_PAYMENT_DB: ${ORDERFLOW_PAYMENT_DB:-orderflow_payments}
+      ORDERFLOW_PAYMENT_DB_USER: ${ORDERFLOW_PAYMENT_DB_USER:-orderflow_payment_user}
+      ORDERFLOW_PAYMENT_DB_PASSWORD: ${ORDERFLOW_PAYMENT_DB_PASSWORD:?Set ORDERFLOW_PAYMENT_DB_PASSWORD in .env}
+      ORDERFLOW_NOTIFICATION_DB: ${ORDERFLOW_NOTIFICATION_DB:-orderflow_notifications}
+      ORDERFLOW_NOTIFICATION_DB_USER: ${ORDERFLOW_NOTIFICATION_DB_USER:-orderflow_notification_user}
+      ORDERFLOW_NOTIFICATION_DB_PASSWORD: ${ORDERFLOW_NOTIFICATION_DB_PASSWORD:?Set ORDERFLOW_NOTIFICATION_DB_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:${ORDERFLOW_PG_PORT:-5434}:5432"
+    volumes:
+      - orderflow_postgres_data:/var/lib/postgresql/data
+      - ./infrastructure/postgres/init-databases.sh:/docker-entrypoint-initdb.d/01-init-databases.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+    networks:
+      - orderflow-network
+
+  redis:
+    image: redis:7.4.2-alpine
+    container_name: orderflow-redis
+    restart: unless-stopped
+    environment:
+      ORDERFLOW_REDIS_PASSWORD: ${ORDERFLOW_REDIS_PASSWORD:?Set ORDERFLOW_REDIS_PASSWORD in .env}
+    command:
+      - sh
+      - -c
+      - exec redis-server --appendonly yes --requirepass "$$ORDERFLOW_REDIS_PASSWORD"
+    ports:
+      - "127.0.0.1:${ORDERFLOW_REDIS_PORT:-6380}:6379"
+    volumes:
+      - orderflow_redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$ORDERFLOW_REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+    networks:
+      - orderflow-network
+
+  rabbitmq:
+    image: rabbitmq:3.13.7-management-alpine
+    container_name: orderflow-rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${ORDERFLOW_RABBITMQ_USER:?Set ORDERFLOW_RABBITMQ_USER in .env}
+      RABBITMQ_DEFAULT_PASS: ${ORDERFLOW_RABBITMQ_PASSWORD:?Set ORDERFLOW_RABBITMQ_PASSWORD in .env}
+      RABBITMQ_DEFAULT_VHOST: ${ORDERFLOW_RABBITMQ_VHOST:-orderflow}
+    ports:
+      - "127.0.0.1:${ORDERFLOW_RABBITMQ_AMQP_PORT:-5673}:5672"
+      - "127.0.0.1:${ORDERFLOW_RABBITMQ_MGMT_PORT:-15673}:15672"
+    volumes:
+      - orderflow_rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+    networks:
+      - orderflow-network
+
+volumes:
+  orderflow_postgres_data:
+    name: orderflow_postgres_data
+  orderflow_redis_data:
+    name: orderflow_redis_data
+  orderflow_rabbitmq_data:
+    name: orderflow_rabbitmq_data
+
+networks:
+  orderflow-network:
+    name: orderflow-network
+    driver: bridge

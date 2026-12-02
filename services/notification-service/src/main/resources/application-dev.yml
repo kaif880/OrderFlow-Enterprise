@@ -1,0 +1,22 @@
+spring:
+  datasource:
+    url: jdbc:postgresql://${ORDERFLOW_PG_HOST:localhost}:${ORDERFLOW_PG_PORT:5434}/${ORDERFLOW_NOTIFICATION_DB:orderflow_notifications}
+    username: ${ORDERFLOW_NOTIFICATION_DB_USER:orderflow_notification_user}
+    password: ${ORDERFLOW_NOTIFICATION_DB_PASSWORD}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+  flyway:
+    enabled: true
+    baseline-on-migrate: true
+  rabbitmq:
+    host: ${ORDERFLOW_RABBITMQ_HOST:localhost}
+    port: ${ORDERFLOW_RABBITMQ_AMQP_PORT:5673}
+    virtual-host: ${ORDERFLOW_RABBITMQ_VHOST:orderflow}
+    username: ${ORDERFLOW_RABBITMQ_USER:orderflow_broker}
+    password: ${ORDERFLOW_RABBITMQ_PASSWORD}
+
+orderflow:
+  service:
+    infrastructure-mode: DEV_DOCKER_INFRA

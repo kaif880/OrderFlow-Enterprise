@@ -1,0 +1,126 @@
+spring:
+  application:
+    name: api-gateway
+  cloud:
+    gateway:
+      default-filters:
+        - DedupeResponseHeader=Access-Control-Allow-Credentials Access-Control-Allow-Origin
+      routes:
+        - id: auth-service-direct
+          uri: http://${ORDERFLOW_AUTH_HOST:localhost}:${ORDERFLOW_AUTH_PORT:8081}
+          predicates:
+            - Path=/services/auth/**
+          filters:
+            - StripPrefix=2
+        - id: auth-service-system
+          uri: http://${ORDERFLOW_AUTH_HOST:localhost}:${ORDERFLOW_AUTH_PORT:8081}
+          predicates:
+            - Path=/api/v1/auth/system/**
+          filters:
+            - RewritePath=/api/v1/auth/system/(?<segment>.*), /api/v1/system/$\{segment}
+
+        - id: order-service-direct
+          uri: http://${ORDERFLOW_ORDER_HOST:localhost}:${ORDERFLOW_ORDER_PORT:8082}
+          predicates:
+            - Path=/services/orders/**
+          filters:
+            - StripPrefix=2
+        - id: order-service-system
+          uri: http://${ORDERFLOW_ORDER_HOST:localhost}:${ORDERFLOW_ORDER_PORT:8082}
+          predicates:
+            - Path=/api/v1/orders/system/**
+          filters:
+            - RewritePath=/api/v1/orders/system/(?<segment>.*), /api/v1/system/$\{segment}
+
+        - id: inventory-service-direct
+          uri: http://${ORDERFLOW_INVENTORY_HOST:localhost}:${ORDERFLOW_INVENTORY_PORT:8083}
+          predicates:
+            - Path=/services/inventory/**
+          filters:
+            - StripPrefix=2
+        - id: inventory-service-system
+          uri: http://${ORDERFLOW_INVENTORY_HOST:localhost}:${ORDERFLOW_INVENTORY_PORT:8083}
+          predicates:
+            - Path=/api/v1/inventory/system/**
+          filters:
+            - RewritePath=/api/v1/inventory/system/(?<segment>.*), /api/v1/system/$\{segment}
+
+        - id: payment-service-direct
+          uri: http://${ORDERFLOW_PAYMENT_HOST:localhost}:${ORDERFLOW_PAYMENT_PORT:8084}
+          predicates:
+            - Path=/services/payments/**
+          filters:
+            - StripPrefix=2
+        - id: payment-service-system
+          uri: http://${ORDERFLOW_PAYMENT_HOST:localhost}:${ORDERFLOW_PAYMENT_PORT:8084}
+          predicates:
+            - Path=/api/v1/payments/system/**
+          filters:
+            - RewritePath=/api/v1/payments/system/(?<segment>.*), /api/v1/system/$\{segment}
+
+        - id: notification-service-direct
+          uri: http://${ORDERFLOW_NOTIFICATION_HOST:localhost}:${ORDERFLOW_NOTIFICATION_PORT:8085}
+          predicates:
+            - Path=/services/notifications/**
+          filters:
+            - StripPrefix=2
+        - id: notification-service-system
+          uri: http://${ORDERFLOW_NOTIFICATION_HOST:localhost}:${ORDERFLOW_NOTIFICATION_PORT:8085}
+          predicates:
+            - Path=/api/v1/notifications/system/**
+          filters:
+            - RewritePath=/api/v1/notifications/system/(?<segment>.*), /api/v1/system/$\{segment}
+
+server:
+  port: ${ORDERFLOW_GATEWAY_PORT:8080}
+  shutdown: graceful
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      show-details: always
+      probes:
+        enabled: true
+  info:
+    env:
+      enabled: true
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+
+orderflow:
+  gateway:
+    version: 0.1.0-SNAPSHOT
+    phase: Phase 1 - Project Foundation
+    health-probe-timeout-ms: 2000
+    cors-allowed-origins:
+      - http://localhost:5174
+      - http://127.0.0.1:5174
+    services:
+      - id: auth-service
+        display-name: Auth Service
+        port: ${ORDERFLOW_AUTH_PORT:8081}
+        base-url: http://${ORDERFLOW_AUTH_HOST:localhost}:${ORDERFLOW_AUTH_PORT:8081}
+      - id: order-service
+        display-name: Order Service
+        port: ${ORDERFLOW_ORDER_PORT:8082}
+        base-url: http://${ORDERFLOW_ORDER_HOST:localhost}:${ORDERFLOW_ORDER_PORT:8082}
+      - id: inventory-service
+        display-name: Inventory Service
+        port: ${ORDERFLOW_INVENTORY_PORT:8083}
+        base-url: http://${ORDERFLOW_INVENTORY_HOST:localhost}:${ORDERFLOW_INVENTORY_PORT:8083}
+      - id: payment-service
+        display-name: Payment Service
+        port: ${ORDERFLOW_PAYMENT_PORT:8084}
+        base-url: http://${ORDERFLOW_PAYMENT_HOST:localhost}:${ORDERFLOW_PAYMENT_PORT:8084}
+      - id: notification-service
+        display-name: Notification Service
+        port: ${ORDERFLOW_NOTIFICATION_PORT:8085}
+        base-url: http://${ORDERFLOW_NOTIFICATION_HOST:localhost}:${ORDERFLOW_NOTIFICATION_PORT:8085}

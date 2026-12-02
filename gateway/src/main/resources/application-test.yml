@@ -1,0 +1,7 @@
+orderflow:
+  gateway:
+    health-probe-timeout-ms: 500
+logging:
+  level:
+    root: WARN
+    com.orderflow: INFO

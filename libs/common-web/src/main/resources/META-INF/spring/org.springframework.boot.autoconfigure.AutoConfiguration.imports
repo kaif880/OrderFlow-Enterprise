@@ -1,0 +1,2 @@
+com.orderflow.common.web.OrderFlowWebAutoConfiguration
+com.orderflow.common.web.OrderFlowSecurityAutoConfiguration
