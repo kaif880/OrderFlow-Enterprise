@@ -36,7 +36,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "server.port=8099",
         "orderflow.service.id=test-service",
         "orderflow.service.display-name=Test Service",
-        "orderflow.service.infrastructure-mode=STANDALONE"
+        "orderflow.service.infrastructure-mode=STANDALONE",
+        "orderflow.security.jwt.allow-ephemeral-test-key=true",
+        "orderflow.security.jwt.revocation.enabled=false"
 })
 class OrderFlowWebAutoConfigurationTest {
 

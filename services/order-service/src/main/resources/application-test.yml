@@ -19,3 +19,8 @@ spring:
 orderflow:
   service:
     infrastructure-mode: TEST_H2_IN_MEMORY
+  security:
+    jwt:
+      allow-ephemeral-test-key: true
+      revocation:
+        enabled: false

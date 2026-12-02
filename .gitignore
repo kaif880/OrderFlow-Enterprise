@@ -20,6 +20,7 @@ target/
 node_modules/
 frontend/dist/
 frontend/dist-ssr/
+frontend/dist-test/
 frontend/.vite/
 *.tsbuildinfo
 

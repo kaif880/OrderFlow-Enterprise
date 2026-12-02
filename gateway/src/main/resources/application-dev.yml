@@ -1,3 +1,10 @@
+spring:
+  data:
+    redis:
+      host: ${ORDERFLOW_REDIS_HOST:localhost}
+      port: ${ORDERFLOW_REDIS_PORT:6380}
+      password: ${ORDERFLOW_REDIS_PASSWORD}
+
 logging:
   level:
     root: INFO

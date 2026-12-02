@@ -10,6 +10,11 @@ spring:
   flyway:
     enabled: true
     baseline-on-migrate: true
+  data:
+    redis:
+      host: ${ORDERFLOW_REDIS_HOST:localhost}
+      port: ${ORDERFLOW_REDIS_PORT:6380}
+      password: ${ORDERFLOW_REDIS_PASSWORD}
   rabbitmq:
     host: ${ORDERFLOW_RABBITMQ_HOST:localhost}
     port: ${ORDERFLOW_RABBITMQ_AMQP_PORT:5673}

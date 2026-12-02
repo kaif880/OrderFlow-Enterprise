@@ -19,3 +19,6 @@ spring:
 orderflow:
   service:
     infrastructure-mode: DEV_DOCKER_INFRA
+  security:
+    jwt:
+      allow-ephemeral-test-key: false

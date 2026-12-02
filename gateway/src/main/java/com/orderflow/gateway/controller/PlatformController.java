@@ -10,6 +10,7 @@ import com.orderflow.gateway.service.PlatformHealthService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.boot.autoconfigure.web.ServerProperties;
+import org.springframework.http.HttpHeaders;
 import org.springframework.core.env.Environment;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -78,7 +79,8 @@ public class PlatformController {
     @Operation(summary = "Probe live downstream microservices", description = "Actively checks /actuator/health and /api/v1/system/info on registered microservices")
     public Mono<ApiResponse<PlatformHealthSnapshot>> getPlatformServicesHealth(ServerWebExchange exchange) {
         String correlationId = responseHelper.resolveCorrelationId(exchange);
-        return platformHealthService.collectHealth(correlationId)
+        String authorization = exchange.getRequest().getHeaders().getFirst(HttpHeaders.AUTHORIZATION);
+        return platformHealthService.collectHealth(correlationId, authorization)
                 .map(snapshot -> responseHelper.ok(snapshot, exchange));
     }
 }

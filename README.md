@@ -2,7 +2,7 @@
 
 OrderFlow Enterprise is a production-oriented distributed microservices platform built with **Java 21**, **Spring Boot 3.4**, **Spring Cloud Gateway**, **PostgreSQL**, **Redis**, **RabbitMQ**, and a **React + TypeScript + Tailwind CSS** operational console.
 
-> **Current Stage:** Phase 1 — Project Foundation Only. Service skeletons, API Gateway routing, standardized API contracts, isolated Docker Compose infrastructure, CI workflows, and the operations console foundation are implemented without synthetic business endpoints or fake telemetry.
+> **Current Stage:** Phase 2 — Authentication, Asymmetric RS256 JWT Security, RBAC & Session Management Complete (following Phase 1 Foundation). All 6 services and the React Operations Console enforce RS256 token verification, Redis-backed revocation, refresh token rotation with reuse detection, rate limiting, PostgreSQL audit logging, and 5-role RBAC without synthetic business endpoints.
 
 ## Architecture Overview
 
@@ -21,9 +21,12 @@ flowchart LR
     PAY --> DB_PAY[("PostgreSQL orderflow_payments :5434")]
     NOTIF --> DB_NOTIF[("PostgreSQL orderflow_notifications :5434")]
 
-    AUTH --> REDIS[("Redis :6380")]
+    GW --> REDIS[("Redis :6380")]
+    AUTH --> REDIS
     ORDER --> REDIS
     INV --> REDIS
+    PAY --> REDIS
+    NOTIF --> REDIS
 
     ORDER -.-> RMQ["RabbitMQ (:5673 / UI :15673)"]
     INV -.-> RMQ
@@ -90,17 +93,18 @@ orderflow-enterprise/
 See [LOCAL_SETUP.md](docs/LOCAL_SETUP.md) for complete setup instructions, Maven Wrapper usage, Docker prerequisites, and coexistence details alongside NexusRAG.
 
 ```powershell
-# 1. Generate local gitignored .env credentials
+# 1. Generate local gitignored .env credentials, RS256 keypair (.local/keys/), and bootstrap admin env
 pwsh ./scripts/init-env.ps1
 
-# 2. Validate & run all backend tests
+# 2. Validate & run all backend tests (including Testcontainers PostgreSQL integration tests)
 $env:JAVA_HOME = "C:\OpenJDK-21"
 .\mvnw.cmd -B test
 
-# 3. Install & build frontend
+# 3. Install, test, lint & build frontend
 Set-Location frontend
 npm install
-npx tsc --noEmit
+npm test
+npx tsc -b --noEmit
 npm run lint
 npm run build
 ```
@@ -108,7 +112,11 @@ npm run build
 ## Documentation Index
 
 - [Architecture Specification](docs/ARCHITECTURE.md)
+- [Security Architecture (Phase 2)](docs/SECURITY_ARCHITECTURE.md)
+- [RBAC Permission Matrix](docs/RBAC_MATRIX.md)
+- [Authentication & Session Flows](docs/AUTHENTICATION_FLOW.md)
 - [Delivery Roadmap (Phases 1–6)](docs/ROADMAP.md)
 - [Local Setup Guide](docs/LOCAL_SETUP.md)
 - [API & Error Conventions](docs/API_CONVENTIONS.md)
 - [Phase 1 Verification Report](docs/PHASE_01_REPORT.md)
+- [Phase 2 Verification Report](docs/PHASE_02_REPORT.md)

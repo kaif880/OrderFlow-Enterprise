@@ -6,6 +6,10 @@ spring:
       default-filters:
         - DedupeResponseHeader=Access-Control-Allow-Credentials Access-Control-Allow-Origin
       routes:
+        - id: auth-service-api
+          uri: http://${ORDERFLOW_AUTH_HOST:localhost}:${ORDERFLOW_AUTH_PORT:8081}
+          predicates:
+            - Path=/api/v1/auth/**,/.well-known/jwks.json
         - id: auth-service-direct
           uri: http://${ORDERFLOW_AUTH_HOST:localhost}:${ORDERFLOW_AUTH_PORT:8081}
           predicates:
@@ -82,7 +86,7 @@ management:
         include: health,info,prometheus
   endpoint:
     health:
-      show-details: always
+      show-details: when_authorized
       probes:
         enabled: true
   info:
@@ -96,9 +100,20 @@ springdoc:
     path: /swagger-ui.html
 
 orderflow:
+  security:
+    jwt:
+      enabled: true
+      issuer: ${ORDERFLOW_JWT_ISSUER:https://auth.orderflow.local}
+      audience: ${ORDERFLOW_JWT_AUDIENCE:orderflow-api}
+      public-key-pem: ${ORDERFLOW_JWT_PUBLIC_KEY_PEM:}
+      public-key-path: ${ORDERFLOW_JWT_PUBLIC_KEY_PATH:}
+      allow-ephemeral-test-key: false
+      revocation:
+        enabled: true
+        fail-closed: true
   gateway:
     version: 0.1.0-SNAPSHOT
-    phase: Phase 1 - Project Foundation
+    phase: Phase 2 - Authentication and Security
     health-probe-timeout-ms: 2000
     cors-allowed-origins:
       - http://localhost:5174

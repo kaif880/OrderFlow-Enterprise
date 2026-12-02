@@ -1,6 +1,18 @@
+spring:
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration
+      - org.springframework.boot.autoconfigure.data.redis.RedisReactiveAutoConfiguration
+      - org.springframework.boot.autoconfigure.data.redis.RedisRepositoriesAutoConfiguration
+
 orderflow:
   gateway:
     health-probe-timeout-ms: 500
+  security:
+    jwt:
+      allow-ephemeral-test-key: true
+      revocation:
+        enabled: false
 logging:
   level:
     root: WARN

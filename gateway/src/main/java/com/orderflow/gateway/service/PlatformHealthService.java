@@ -6,6 +6,7 @@ import com.orderflow.common.contract.PlatformHealthSnapshot;
 import com.orderflow.common.contract.ServiceHealthSummary;
 import com.orderflow.gateway.config.GatewayPlatformProperties;
 import com.orderflow.gateway.config.GatewayPlatformProperties.ServiceTarget;
+import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Service;
 import org.springframework.web.reactive.function.client.WebClient;
 import reactor.core.publisher.Flux;
@@ -33,21 +34,30 @@ public class PlatformHealthService {
         this.properties = properties;
     }
 
-    public Mono<PlatformHealthSnapshot> collectHealth(String correlationId) {
+    public Mono<PlatformHealthSnapshot> collectHealth(String correlationId, String authorizationHeader) {
         List<ServiceTarget> targets = properties.getServices();
         return Flux.fromIterable(targets)
-                .flatMapSequential(target -> probeService(target, correlationId))
+                .flatMapSequential(target -> probeService(target, correlationId, authorizationHeader))
                 .collectList()
                 .map(this::buildSnapshot);
     }
 
-    private Mono<ServiceHealthSummary> probeService(ServiceTarget target, String correlationId) {
+    private Mono<ServiceHealthSummary> probeService(
+            ServiceTarget target,
+            String correlationId,
+            String authorizationHeader
+    ) {
         long startedNanos = System.nanoTime();
         Duration timeout = Duration.ofMillis(properties.getHealthProbeTimeoutMs());
 
         Mono<ProbeOutcome> healthMono = webClient.get()
                 .uri(target.getBaseUrl() + "/actuator/health")
-                .header(CorrelationConstants.CORRELATION_ID_HEADER, correlationId)
+                .headers(h -> {
+                    h.set(CorrelationConstants.CORRELATION_ID_HEADER, correlationId);
+                    if (authorizationHeader != null && !authorizationHeader.isBlank()) {
+                        h.set(HttpHeaders.AUTHORIZATION, authorizationHeader);
+                    }
+                })
                 .exchangeToMono(response -> response.bodyToMono(JsonNode.class)
                         .defaultIfEmpty(com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode())
                         .map(body -> new ProbeOutcome(response.statusCode().value(), body, null)))
@@ -56,7 +66,12 @@ public class PlatformHealthService {
 
         Mono<JsonNode> infoMono = webClient.get()
                 .uri(target.getBaseUrl() + "/api/v1/system/info")
-                .header(CorrelationConstants.CORRELATION_ID_HEADER, correlationId)
+                .headers(h -> {
+                    h.set(CorrelationConstants.CORRELATION_ID_HEADER, correlationId);
+                    if (authorizationHeader != null && !authorizationHeader.isBlank()) {
+                        h.set(HttpHeaders.AUTHORIZATION, authorizationHeader);
+                    }
+                })
                 .retrieve()
                 .bodyToMono(JsonNode.class)
                 .timeout(timeout)

@@ -11,6 +11,7 @@ public enum ErrorCode {
     FORBIDDEN(403, "Insufficient permissions for this operation"),
     RESOURCE_NOT_FOUND(404, "Requested resource was not found"),
     CONFLICT(409, "Operation conflicts with current resource state"),
+    RATE_LIMIT_EXCEEDED(429, "Too many requests; please try again later"),
     NOT_IMPLEMENTED(501, "Capability is scheduled for a future implementation phase"),
     DOWNSTREAM_UNAVAILABLE(503, "Downstream service is currently unavailable"),
     INTERNAL_ERROR(500, "An unexpected internal error occurred");

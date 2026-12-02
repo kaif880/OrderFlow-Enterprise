@@ -16,7 +16,7 @@ management:
         include: health,info,prometheus
   endpoint:
     health:
-      show-details: always
+      show-details: when_authorized
       probes:
         enabled: true
   info:
@@ -34,11 +34,22 @@ orderflow:
     id: order-service
     display-name: Order Service
     version: 0.1.0-SNAPSHOT
-    phase: Phase 1 - Project Foundation
+    phase: Phase 2 - Authentication and Security
     description: Distributed order lifecycle, Saga orchestration, and outbox processing service
     infrastructure-mode: CONFIGURED_ENV
     capabilities:
       - health-and-actuator
       - openapi-spec
       - correlation-tracing
-      - stateless-security-skeleton
+      - rs256-jwt-resource-server
+  security:
+    jwt:
+      enabled: true
+      issuer: ${ORDERFLOW_JWT_ISSUER:https://auth.orderflow.local}
+      audience: ${ORDERFLOW_JWT_AUDIENCE:orderflow-api}
+      public-key-pem: ${ORDERFLOW_JWT_PUBLIC_KEY_PEM:}
+      public-key-path: ${ORDERFLOW_JWT_PUBLIC_KEY_PATH:}
+      allow-ephemeral-test-key: false
+      revocation:
+        enabled: true
+        fail-closed: true

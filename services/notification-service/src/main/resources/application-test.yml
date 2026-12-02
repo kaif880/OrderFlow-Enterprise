@@ -12,8 +12,15 @@ spring:
     enabled: false
   autoconfigure:
     exclude:
+      - org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration
+      - org.springframework.boot.autoconfigure.data.redis.RedisRepositoriesAutoConfiguration
       - org.springframework.boot.autoconfigure.amqp.RabbitAutoConfiguration
 
 orderflow:
   service:
     infrastructure-mode: TEST_H2_IN_MEMORY
+  security:
+    jwt:
+      allow-ephemeral-test-key: true
+      revocation:
+        enabled: false

@@ -141,7 +141,7 @@ export const NAV_ITEMS: NavItemConfig[] = [
     label: 'Users & Roles',
     path: '/users-roles',
     section: 'Platform & Governance',
-    plannedPhase: 'Phase 2',
+    plannedPhase: 'Phase 2 (Active)',
     ownerService: 'auth-service (:8081)',
     description: 'Identity directory, RBAC role assignments, and JWT session management.',
     plannedCapabilities: [

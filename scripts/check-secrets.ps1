@@ -2,9 +2,9 @@ $ErrorActionPreference = "Stop"
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 Set-Location $RepoRoot
 
-$trackedEnv = git ls-files .env .env.* 2>$null | Where-Object { $_ -ne ".env.example" }
+$trackedEnv = git ls-files .env ".env.*" .local "*.pem" "*.key" 2>$null | Where-Object { $_ -ne ".env.example" }
 if ($trackedEnv) {
-    Write-Error "Tracked secret environment files found in git: $($trackedEnv -join ', ')"
+    Write-Error "Tracked secret files found in git: $($trackedEnv -join ', ')"
     exit 1
 }
 
@@ -18,7 +18,7 @@ $patterns = @(
 
 $findings = @()
 $files = Get-ChildItem -Recurse -File | Where-Object {
-    $_.FullName -notmatch '\\(\.git|node_modules|target|dist)\\' -and
+    $_.FullName -notmatch '\\(\.git|\.local|node_modules|target|dist|dist-test|logs)\\' -and
     $_.Name -ne '.env'
 }
 
