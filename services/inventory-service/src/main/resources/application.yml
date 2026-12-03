@@ -34,7 +34,7 @@ orderflow:
     id: inventory-service
     display-name: Inventory Service
     version: 0.1.0-SNAPSHOT
-    phase: Phase 2 - Authentication and Security
+    phase: Phase 3 - Multi-Warehouse Inventory
     description: Multi-warehouse stock control and concurrent reservation locking service
     infrastructure-mode: CONFIGURED_ENV
     capabilities:
@@ -42,6 +42,20 @@ orderflow:
       - openapi-spec
       - correlation-tracing
       - rs256-jwt-resource-server
+      - multi-warehouse-inventory
+      - pessimistic-stock-reservations
+      - redis-read-cache
+  inventory:
+    reservation:
+      default-ttl-minutes: ${ORDERFLOW_RESERVATION_TTL_MINUTES:15}
+      max-ttl-minutes: 1440
+      expiration-job-enabled: true
+      expiration-interval-ms: 60000
+      expiration-batch-size: 100
+    cache:
+      enabled: true
+      catalog-ttl-seconds: 300
+      stock-ttl-seconds: 60
   security:
     jwt:
       enabled: true

@@ -2,7 +2,7 @@
 
 OrderFlow Enterprise is a production-oriented distributed microservices platform built with **Java 21**, **Spring Boot 3.4**, **Spring Cloud Gateway**, **PostgreSQL**, **Redis**, **RabbitMQ**, and a **React + TypeScript + Tailwind CSS** operational console.
 
-> **Current Stage:** Phase 2 — Authentication, Asymmetric RS256 JWT Security, RBAC & Session Management Complete (following Phase 1 Foundation). All 6 services and the React Operations Console enforce RS256 token verification, Redis-backed revocation, refresh token rotation with reuse detection, rate limiting, PostgreSQL audit logging, and 5-role RBAC without synthetic business endpoints.
+> **Current Stage:** Phase 3 — Multi-Warehouse Inventory Microservice & Concurrent Stock Reservation Engine Complete (building on Phase 1 Foundation and Phase 2 Security). `inventory-service` provides full catalog/category management, multi-warehouse stock tracking, capacity-validated receiving, adjustments, deadlock-safe warehouse transfers, pessimistic-locked idempotent stock reservations (`RESERVED`/`CONFIRMED`/`RELEASED`/`EXPIRED`), scheduled TTL expiration, immutable movement audit ledger, versioned Redis read caching with PostgreSQL fallback, `/api/v1/inventory/**` Gateway routing, and live Operations Console workspaces without synthetic business data.
 
 ## Architecture Overview
 
@@ -57,9 +57,17 @@ orderflow-enterprise/
 ├── docs/
 │   ├── API_CONVENTIONS.md
 │   ├── ARCHITECTURE.md
+│   ├── AUTHENTICATION_FLOW.md
+│   ├── INVENTORY_API.md
+│   ├── INVENTORY_ARCHITECTURE.md
 │   ├── LOCAL_SETUP.md
 │   ├── PHASE_01_REPORT.md
-│   └── ROADMAP.md
+│   ├── PHASE_02_REPORT.md
+│   ├── PHASE_03_REPORT.md
+│   ├── RBAC_MATRIX.md
+│   ├── ROADMAP.md
+│   ├── SECURITY_ARCHITECTURE.md
+│   └── STOCK_RESERVATION_FLOW.md
 ├── frontend/
 ├── gateway/
 ├── infrastructure/
@@ -112,6 +120,9 @@ npm run build
 ## Documentation Index
 
 - [Architecture Specification](docs/ARCHITECTURE.md)
+- [Inventory Architecture (Phase 3)](docs/INVENTORY_ARCHITECTURE.md)
+- [Concurrent Stock Reservation Flow](docs/STOCK_RESERVATION_FLOW.md)
+- [Inventory REST API Reference](docs/INVENTORY_API.md)
 - [Security Architecture (Phase 2)](docs/SECURITY_ARCHITECTURE.md)
 - [RBAC Permission Matrix](docs/RBAC_MATRIX.md)
 - [Authentication & Session Flows](docs/AUTHENTICATION_FLOW.md)
@@ -120,3 +131,4 @@ npm run build
 - [API & Error Conventions](docs/API_CONVENTIONS.md)
 - [Phase 1 Verification Report](docs/PHASE_01_REPORT.md)
 - [Phase 2 Verification Report](docs/PHASE_02_REPORT.md)
+- [Phase 3 Verification Report](docs/PHASE_03_REPORT.md)

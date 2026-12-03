@@ -19,6 +19,12 @@ spring:
 orderflow:
   service:
     infrastructure-mode: TEST_H2_IN_MEMORY
+  inventory:
+    reservation:
+      default-ttl-minutes: 15
+      expiration-job-enabled: false
+    cache:
+      enabled: false
   security:
     jwt:
       allow-ephemeral-test-key: true

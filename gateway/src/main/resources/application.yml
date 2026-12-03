@@ -48,6 +48,10 @@ spring:
             - Path=/api/v1/inventory/system/**
           filters:
             - RewritePath=/api/v1/inventory/system/(?<segment>.*), /api/v1/system/$\{segment}
+        - id: inventory-service-api
+          uri: http://${ORDERFLOW_INVENTORY_HOST:localhost}:${ORDERFLOW_INVENTORY_PORT:8083}
+          predicates:
+            - Path=/api/v1/inventory/**
 
         - id: payment-service-direct
           uri: http://${ORDERFLOW_PAYMENT_HOST:localhost}:${ORDERFLOW_PAYMENT_PORT:8084}

@@ -3,7 +3,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { NAV_ITEMS } from '../config/navigation';
-import { hasAllowedRole, MODULE_ALLOWED_ROLES } from '../config/rbac';
+import {
+  canMutateInventory,
+  canMutateReservations,
+  hasAllowedRole,
+  MODULE_ALLOWED_ROLES,
+} from '../config/rbac';
 
 void test('every navigation item has an explicit RBAC policy matrix entry', () => {
   for (const item of NAV_ITEMS) {
@@ -26,11 +31,27 @@ void test('users-roles is restricted exclusively to ADMIN and denies other roles
 
 void test('domain module visibility respects least-privilege RBAC boundaries', () => {
   assert.equal(hasAllowedRole(['FINANCE_MANAGER'], MODULE_ALLOWED_ROLES.payments), true);
+  assert.equal(hasAllowedRole(['FINANCE_MANAGER'], MODULE_ALLOWED_ROLES.inventory), true);
+  assert.equal(hasAllowedRole(['FINANCE_MANAGER'], MODULE_ALLOWED_ROLES.warehouses), true);
   assert.equal(hasAllowedRole(['VIEWER'], MODULE_ALLOWED_ROLES.payments), false);
   assert.equal(hasAllowedRole(['OPERATIONS_MANAGER'], MODULE_ALLOWED_ROLES['audit-logs']), true);
   assert.equal(hasAllowedRole(['INVENTORY_MANAGER'], MODULE_ALLOWED_ROLES['audit-logs']), false);
   assert.equal(hasAllowedRole(['VIEWER'], MODULE_ALLOWED_ROLES.overview), true);
   assert.equal(hasAllowedRole(['VIEWER'], undefined), true);
+});
+
+void test('inventory and reservation mutation helpers enforce Phase 3 RBAC boundaries', () => {
+  assert.equal(canMutateInventory(['ADMIN']), true);
+  assert.equal(canMutateInventory(['INVENTORY_MANAGER']), true);
+  assert.equal(canMutateInventory(['OPERATIONS_MANAGER']), false);
+  assert.equal(canMutateInventory(['FINANCE_MANAGER']), false);
+  assert.equal(canMutateInventory(['VIEWER']), false);
+
+  assert.equal(canMutateReservations(['ADMIN']), true);
+  assert.equal(canMutateReservations(['INVENTORY_MANAGER']), true);
+  assert.equal(canMutateReservations(['OPERATIONS_MANAGER']), true);
+  assert.equal(canMutateReservations(['FINANCE_MANAGER']), false);
+  assert.equal(canMutateReservations(['VIEWER']), false);
 });
 
 void test('frontend never stores JWT or refresh secrets in browser web storage', () => {

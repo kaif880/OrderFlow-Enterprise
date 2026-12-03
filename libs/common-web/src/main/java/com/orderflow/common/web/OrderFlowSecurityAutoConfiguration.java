@@ -4,6 +4,7 @@ import com.orderflow.common.contract.PemKeyUtils;
 import com.orderflow.common.web.security.OrderFlowJwtProperties;
 import com.orderflow.common.web.security.OrderFlowJwtValidators;
 import com.orderflow.common.web.security.RedisTokenRevocationChecker;
+import com.orderflow.common.web.security.SecurityExceptionAdvice;
 import com.orderflow.common.web.security.TokenRevocationChecker;
 import com.orderflow.common.web.security.UntrustedIdentityHeaderFilter;
 import org.springframework.beans.factory.ObjectProvider;
@@ -50,6 +51,13 @@ public class OrderFlowSecurityAutoConfiguration {
     @ConditionalOnMissingBean
     public UntrustedIdentityHeaderFilter untrustedIdentityHeaderFilter() {
         return new UntrustedIdentityHeaderFilter();
+    }
+
+    @Bean
+    @ConditionalOnBean(ApiResponseFactory.class)
+    @ConditionalOnMissingBean
+    public SecurityExceptionAdvice securityExceptionAdvice(ApiResponseFactory responseFactory) {
+        return new SecurityExceptionAdvice(responseFactory);
     }
 
     @Configuration(proxyBeanMethods = false)

@@ -7,11 +7,13 @@ import { MODULE_ALLOWED_ROLES } from './config/rbac';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { AuditLogsPage } from './pages/AuditLogsPage';
 import { DomainModulePage } from './pages/DomainModulePage';
+import { InventoryWorkspacePage } from './pages/inventory/InventoryWorkspacePage';
 import { LoginPage } from './pages/LoginPage';
 import { OverviewPage } from './pages/OverviewPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { UnauthorizedPage } from './pages/UnauthorizedPage';
 import { UsersRolesPage } from './pages/UsersRolesPage';
+import { WarehousesPage } from './pages/WarehousesPage';
 import {
   ApiClientError,
   fetchGatewaySystemInfo,
@@ -78,6 +80,8 @@ function AuthenticatedDashboardRoutes() {
   const placeholderModules = NAV_ITEMS.filter(
     (item) =>
       item.id !== 'overview' &&
+      item.id !== 'inventory' &&
+      item.id !== 'warehouses' &&
       item.id !== 'settings' &&
       item.id !== 'users-roles' &&
       item.id !== 'audit-logs'
@@ -117,6 +121,22 @@ function AuthenticatedDashboardRoutes() {
                     }
                   />
                 ))}
+                <Route
+                  path="/inventory/*"
+                  element={
+                    <ProtectedRoute allowedRoles={MODULE_ALLOWED_ROLES.inventory}>
+                      <InventoryWorkspacePage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/warehouses"
+                  element={
+                    <ProtectedRoute allowedRoles={MODULE_ALLOWED_ROLES.warehouses}>
+                      <WarehousesPage />
+                    </ProtectedRoute>
+                  }
+                />
                 <Route
                   path="/audit-logs"
                   element={
