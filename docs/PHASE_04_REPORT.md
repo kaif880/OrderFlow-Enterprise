@@ -1,7 +1,6 @@
 # OrderFlow Enterprise — Phase 4 Verification Report (Enterprise Order Processing & Inventory Orchestration)
 
 **Scope:** Phase 4 — Order Lifecycle State Machine, Customer Profiles, Server-Side Catalog/Price Validation, Intent-Backed Inventory Orchestration, Least-Privilege Service Auth, Gateway Routing & Operations Console Orders Workspaces  
-**Repository Path:** `C:\Users\Hanna\.gemini\antigravity\scratch\orderflow-enterprise`  
 **Audit Date:** 2026-12-03  
 **Audit Status:** **ALL MANDATORY PHASE 4 CHECKS PASSED**
 

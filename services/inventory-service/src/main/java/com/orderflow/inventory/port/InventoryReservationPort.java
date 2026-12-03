@@ -18,6 +18,8 @@ public interface InventoryReservationPort {
 
     ReservationResponse release(UUID reservationId, String reason, ActorContext actor);
 
+    ReservationResponse reverseConfirmation(UUID reservationId, String reason, ActorContext actor);
+
     ReservationResponse getReservation(UUID reservationId);
 
     ReservationResponse getReservationByIdempotencyKey(String idempotencyKey);

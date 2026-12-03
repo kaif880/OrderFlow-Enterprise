@@ -11,7 +11,9 @@ import { InventoryWorkspacePage } from './pages/inventory/InventoryWorkspacePage
 import { LoginPage } from './pages/LoginPage';
 import { OrdersWorkspacePage } from './pages/orders/OrdersWorkspacePage';
 import { OverviewPage } from './pages/OverviewPage';
+import { PaymentsWorkspacePage } from './pages/payments/PaymentsWorkspacePage';
 import { SettingsPage } from './pages/SettingsPage';
+import { TransactionsPage } from './pages/TransactionsPage';
 import { UnauthorizedPage } from './pages/UnauthorizedPage';
 import { UsersRolesPage } from './pages/UsersRolesPage';
 import { WarehousesPage } from './pages/WarehousesPage';
@@ -84,6 +86,8 @@ function AuthenticatedDashboardRoutes() {
       item.id !== 'orders' &&
       item.id !== 'inventory' &&
       item.id !== 'warehouses' &&
+      item.id !== 'payments' &&
+      item.id !== 'transactions' &&
       item.id !== 'settings' &&
       item.id !== 'users-roles' &&
       item.id !== 'audit-logs'
@@ -144,6 +148,22 @@ function AuthenticatedDashboardRoutes() {
                   element={
                     <ProtectedRoute allowedRoles={MODULE_ALLOWED_ROLES.warehouses}>
                       <WarehousesPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/payments/*"
+                  element={
+                    <ProtectedRoute allowedRoles={MODULE_ALLOWED_ROLES.payments}>
+                      <PaymentsWorkspacePage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/transactions"
+                  element={
+                    <ProtectedRoute allowedRoles={MODULE_ALLOWED_ROLES.transactions}>
+                      <TransactionsPage />
                     </ProtectedRoute>
                   }
                 />

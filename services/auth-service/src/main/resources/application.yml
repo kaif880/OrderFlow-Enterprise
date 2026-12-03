@@ -78,3 +78,7 @@ orderflow:
       client-id: ${ORDERFLOW_SERVICE_CLIENT_ID:order-service}
       client-secret: ${ORDERFLOW_SERVICE_CLIENT_SECRET:}
       token-ttl-seconds: ${ORDERFLOW_SERVICE_TOKEN_TTL_SECONDS:300}
+    payment-service-client:
+      client-id: ${ORDERFLOW_PAYMENT_SERVICE_CLIENT_ID:payment-service}
+      client-secret: ${ORDERFLOW_PAYMENT_SERVICE_CLIENT_SECRET:}
+      token-ttl-seconds: ${ORDERFLOW_SERVICE_TOKEN_TTL_SECONDS:300}

@@ -61,6 +61,9 @@ public class StockReservation {
     @Column(name = "expired_at")
     private Instant expiredAt;
 
+    @Column(name = "reversed_at")
+    private Instant reversedAt;
+
     @Column(name = "created_by", length = 255)
     private String createdBy;
 
@@ -134,6 +137,14 @@ public class StockReservation {
         this.expiredAt = now;
     }
 
+    public void markReversed(Instant now) {
+        if (this.status != ReservationStatus.CONFIRMED) {
+            throw new BusinessException(ErrorCode.CONFLICT, "Cannot reverse confirmation for reservation in status " + this.status);
+        }
+        this.status = ReservationStatus.REVERSED;
+        this.reversedAt = now;
+    }
+
     public UUID getId() { return id; }
     public String getIdempotencyKey() { return idempotencyKey; }
     public String getRequestHash() { return requestHash; }
@@ -146,6 +157,7 @@ public class StockReservation {
     public Instant getConfirmedAt() { return confirmedAt; }
     public Instant getReleasedAt() { return releasedAt; }
     public Instant getExpiredAt() { return expiredAt; }
+    public Instant getReversedAt() { return reversedAt; }
     public String getCreatedBy() { return createdBy; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }

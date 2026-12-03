@@ -1,7 +1,6 @@
 # OrderFlow Enterprise — Phase 3 Verification Report (Multi-Warehouse Inventory & Concurrent Stock Reservations)
 
 **Scope:** Phase 3 — Multi-Warehouse Inventory Microservice, PostgreSQL Concurrency Control, Versioned Redis Caching, Gateway Routing & Operations Console Workspaces  
-**Repository Path:** `C:\Users\Hanna\.gemini\antigravity\scratch\orderflow-enterprise`  
 **Audit Date:** 2026-12-03  
 **Audit Status:** **ALL MANDATORY PHASE 3 CHECKS PASSED**
 
@@ -23,7 +22,7 @@
    - Implemented `InventoryCacheService` using versioned Redis tokens (`orderflow:inventory:cache:ver:catalog`, `orderflow:inventory:cache:ver:stock`), `TransactionSynchronization.afterCommit()` version invalidation, `300s`/`60s` TTLs, automatic fallback to PostgreSQL on Redis outages, and zero reliance on cached stock quantities to authorize mutations.
    - Added `gateway` route `inventory-service-api` (`Path=/api/v1/inventory/**` -> `http://localhost:8083`), added `INSUFFICIENT_STOCK` and `PageResponse` to `common-contract`, and added `SecurityExceptionAdvice` (`HIGHEST_PRECEDENCE` `403`/`401` canonical envelopes for `@PreAuthorize` denials) in `common-web`.
 5. **React Operations Console (`frontend/`):**
-   - Added [WarehousesPage.tsx](file:///C:/Users/Hanna/.gemini/antigravity/scratch/orderflow-enterprise/frontend/src/pages/WarehousesPage.tsx) (`/warehouses`) and the `/inventory/**` multi-tab workspace (`InventoryWorkspacePage`, `InventoryStockTab`, `ProductsCatalogTab`, `CategoriesTab`, `StockOperationsTab`, `ReservationsTab`, `MovementsTab`), paginated controls, confirmation dialogs, role-aware mutation controls matching backend RBAC, and `FINANCE_MANAGER` read access to inventory/warehouse routes.
+   - Added [WarehousesPage.tsx](../frontend/src/pages/WarehousesPage.tsx) (`/warehouses`) and the `/inventory/**` multi-tab workspace (`InventoryWorkspacePage`, `InventoryStockTab`, `ProductsCatalogTab`, `CategoriesTab`, `StockOperationsTab`, `ReservationsTab`, `MovementsTab`), paginated controls, confirmation dialogs, role-aware mutation controls matching backend RBAC, and `FINANCE_MANAGER` read access to inventory/warehouse routes.
 
 ---
 

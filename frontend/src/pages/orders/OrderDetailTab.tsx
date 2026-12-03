@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
-import { AlertTriangle, ArrowLeft, Ban, Clock, RefreshCw, RotateCcw } from 'lucide-react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { AlertTriangle, ArrowLeft, Ban, Clock, CreditCard, RefreshCw, RotateCcw } from 'lucide-react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ConfirmDialog } from '../../components/inventory/ConfirmDialog';
 import { OrderStatusBadge } from '../../components/orders/OrderStatusBadge';
 import { Card } from '../../components/ui/Card';
 import { ErrorState } from '../../components/ui/ErrorState';
 import { LoadingState } from '../../components/ui/LoadingState';
-import { canMutateOrders } from '../../config/rbac';
+import { canMutateOrders, canMutatePayments } from '../../config/rbac';
 import { useAuth } from '../../context/AuthContext';
 import { cancelOrder, fetchOrderDetail, retryOrder } from '../../services/orderApi';
 import { ApiClientError } from '../../services/platformApi';
@@ -87,8 +87,21 @@ export function OrderDetailTab({ onChanged }: { onChanged: () => void }) {
     canEdit &&
     (order.status === 'INVENTORY_FAILED' ||
       order.status === 'INVENTORY_PENDING' ||
+      order.status === 'CANCELLATION_PENDING' ||
+      order.status === 'PAYMENT_CONFIRMING_INVENTORY' ||
+      order.status === 'COMPENSATION_REQUIRED');
+  const canCancel =
+    canEdit &&
+    (order.status === 'CREATED' ||
+      order.status === 'INVENTORY_PENDING' ||
+      order.status === 'INVENTORY_RESERVED' ||
+      order.status === 'INVENTORY_FAILED' ||
+      order.status === 'AWAITING_PAYMENT' ||
+      order.status === 'PAYMENT_FAILED' ||
       order.status === 'CANCELLATION_PENDING');
-  const canCancel = canEdit && order.status !== 'CANCELLED' && order.status !== 'EXPIRED';
+  const canPayOrder =
+    canMutatePayments(user?.roles) &&
+    (order.status === 'AWAITING_PAYMENT' || order.status === 'PAYMENT_FAILED');
 
   return (
     <div className="space-y-5">
@@ -122,6 +135,15 @@ export function OrderDetailTab({ onChanged }: { onChanged: () => void }) {
               <RotateCcw className="h-3.5 w-3.5" />
               {busy ? 'Recovering...' : 'Retry / Recover'}
             </button>
+          )}
+          {canPayOrder && (
+            <Link
+              to={`/payments/new?orderId=${order.id}`}
+              className="inline-flex items-center gap-1.5 rounded-md bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-700"
+            >
+              <CreditCard className="h-3.5 w-3.5" />
+              Process Payment
+            </Link>
           )}
           {canCancel && (
             <button
@@ -228,8 +250,29 @@ export function OrderDetailTab({ onChanged }: { onChanged: () => void }) {
               <dt className="text-slate-900">Order Total</dt>
               <dd className="font-mono text-slate-900">{order.currency} {Number(order.totalAmount).toFixed(2)}</dd>
             </div>
-            <div className="pt-1 text-[11px] text-slate-500">
-              Payment capture & fulfillment remain gated until Phase 5.
+            <div className="mt-2 space-y-1.5 border-t border-slate-100 pt-2 text-xs">
+              <div className="flex justify-between">
+                <dt className="text-slate-500">Payment Status</dt>
+                <dd className="font-mono font-semibold text-slate-800">{order.paymentStatus ?? 'UNPAID'}</dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-slate-500">Paid / Refunded</dt>
+                <dd className="font-mono text-slate-800">
+                  {order.currency} {Number(order.paidAmount ?? 0).toFixed(2)} / {order.currency}{' '}
+                  {Number(order.refundedAmount ?? 0).toFixed(2)}
+                </dd>
+              </div>
+              {order.paymentId && canMutatePayments(user?.roles) && (
+                <div className="pt-1">
+                  <Link
+                    to={`/payments/${order.paymentId}`}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-blue-700 hover:underline"
+                  >
+                    <CreditCard className="h-3.5 w-3.5" />
+                    Inspect Linked Payment →
+                  </Link>
+                </div>
+              )}
             </div>
           </dl>
         </Card>

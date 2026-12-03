@@ -442,13 +442,54 @@ class InventoryServiceIntegrationTest {
                 .andExpect(jsonPath("$.data.id").value(resId.toString()))
                 .andExpect(jsonPath("$.data.status").value("RESERVED"));
 
-        // Service scope cannot confirm reservations in Phase 4
+        // Least privilege: Phase 5 order orchestration scope CAN confirm and reverse confirmation, while stock mutations and payment scope remain blocked
         mockMvc.perform(post("/api/v1/inventory/reservations/" + resId + "/confirm")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + serviceToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"Payment captured\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("CONFIRMED"));
+
+        mockMvc.perform(post("/api/v1/inventory/reservations/" + resId + "/reverse-confirmation")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + serviceToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"Partial order compensation\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("REVERSED"));
+
+        InventoryStock restored = stockRepository.findByProductIdAndWarehouseId(product.getId(), wh.getId()).orElseThrow();
+        assertThat(restored.getOnHandQuantity()).isEqualTo(25);
+        assertThat(restored.getReservedQuantity()).isEqualTo(0);
+        assertThat(restored.getAvailableQuantity()).isEqualTo(25);
+
+        mockMvc.perform(post("/api/v1/inventory/reservations/expire-due")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + serviceToken))
                 .andExpect(status().isForbidden());
 
-        // Service scope CAN release for compensation/cancellation
-        mockMvc.perform(post("/api/v1/inventory/reservations/" + resId + "/release")
+        String wrongScopeToken = signServiceToken("payment-service", List.of(SecurityConstants.SCOPE_PAYMENT_ORCHESTRATION));
+        mockMvc.perform(get("/api/v1/inventory/products/" + product.getId())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + wrongScopeToken))
+                .andExpect(status().isForbidden());
+
+        // Create a second reservation to verify release remains enabled
+        MvcResult resRes2 = mockMvc.perform(post("/api/v1/inventory/reservations")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + serviceToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "productId":"%s",
+                                  "warehouseId":"%s",
+                                  "quantity":4,
+                                  "idempotencyKey":"svc-key-002",
+                                  "orderReference":"ORD-SVC-2",
+                                  "ttlMinutes":15
+                                }
+                                """.formatted(product.getId(), wh.getId())))
+                .andExpect(status().isCreated())
+                .andReturn();
+        UUID resId2 = UUID.fromString(readData(resRes2).path("id").asText());
+
+        mockMvc.perform(post("/api/v1/inventory/reservations/" + resId2 + "/release")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + serviceToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"reason\":\"Order cancelled\"}"))

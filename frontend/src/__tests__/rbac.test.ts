@@ -6,6 +6,7 @@ import { NAV_ITEMS } from '../config/navigation';
 import {
   canMutateInventory,
   canMutateOrders,
+  canMutatePayments,
   canMutateReservations,
   hasAllowedRole,
   MODULE_ALLOWED_ROLES,
@@ -59,6 +60,12 @@ void test('inventory and reservation mutation helpers enforce Phase 3 RBAC bound
   assert.equal(canMutateOrders(['INVENTORY_MANAGER']), false);
   assert.equal(canMutateOrders(['FINANCE_MANAGER']), false);
   assert.equal(canMutateOrders(['VIEWER']), false);
+
+  assert.equal(canMutatePayments(['ADMIN']), true);
+  assert.equal(canMutatePayments(['FINANCE_MANAGER']), true);
+  assert.equal(canMutatePayments(['OPERATIONS_MANAGER']), false);
+  assert.equal(canMutatePayments(['INVENTORY_MANAGER']), false);
+  assert.equal(canMutatePayments(['VIEWER']), false);
 });
 
 void test('frontend never stores JWT or refresh secrets in browser web storage', () => {

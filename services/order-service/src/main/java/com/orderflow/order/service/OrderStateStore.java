@@ -15,6 +15,11 @@ import com.orderflow.order.domain.OrderStatus;
 import com.orderflow.order.domain.OrderStatusHistory;
 import com.orderflow.order.dto.OrderDtos.ActorContext;
 import com.orderflow.order.dto.OrderDtos.OrderDetailResponse;
+import com.orderflow.order.dto.OrderDtos.OrderPaymentContextResponse;
+import com.orderflow.order.dto.OrderDtos.PaymentCaptureConfirmRequest;
+import com.orderflow.order.dto.OrderDtos.PaymentLockRequest;
+import com.orderflow.order.dto.OrderDtos.PaymentRefundSyncRequest;
+import com.orderflow.order.dto.OrderDtos.PaymentStatusSyncRequest;
 import com.orderflow.order.repository.CustomerRepository;
 import com.orderflow.order.repository.OrderIdempotencyKeyRepository;
 import com.orderflow.order.repository.OrderItemRepository;
@@ -333,7 +338,7 @@ public class OrderStateStore {
 
         if (markOrderCancellationPending && order.getStatus() != OrderStatus.CANCELLATION_PENDING) {
             if (!order.getStatus().isCancellable()) {
-                throw new BusinessException(ErrorCode.CONFLICT, "Order cannot be cancelled in terminal status " + order.getStatus());
+                throw new BusinessException(ErrorCode.CONFLICT, "Order cannot be cancelled in current status " + order.getStatus());
             }
             OrderStatus prev = order.transitionTo(OrderStatus.CANCELLATION_PENDING, reason);
             orderRepository.save(order);
@@ -515,5 +520,477 @@ public class OrderStateStore {
                 ));
             }
         }
+    }
+
+    @Transactional(readOnly = true)
+    public OrderPaymentContextResponse getPaymentContext(UUID orderId) {
+        Order order = orderRepository.findWithCustomerById(orderId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "Order not found"));
+        return toPaymentContext(order);
+    }
+
+    /**
+     * Acquires a pessimistic row lock on Order to serialize payment initiation against concurrent cancellation.
+     */
+    @Transactional
+    public OrderPaymentContextResponse lockOrderForPayment(
+            UUID orderId,
+            PaymentLockRequest request,
+            ActorContext actor,
+            String correlationId
+    ) {
+        Order order = orderRepository.findByIdForUpdate(orderId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "Order not found"));
+
+        OrderStatus current = order.getStatus();
+        if (current == OrderStatus.CANCELLED || current == OrderStatus.CANCELLATION_PENDING) {
+            throw new BusinessException(ErrorCode.CONFLICT, "Order is already cancelled or cancellation is pending");
+        }
+        if (current == OrderStatus.EXPIRED) {
+            throw new BusinessException(ErrorCode.CONFLICT, "Order inventory reservations have expired; cannot initiate payment");
+        }
+        if (current == OrderStatus.CONFIRMED) {
+            throw new BusinessException(ErrorCode.CONFLICT, "Order is already confirmed and paid");
+        }
+        if (current == OrderStatus.PAYMENT_CONFIRMING_INVENTORY || current == OrderStatus.COMPENSATION_REQUIRED) {
+            throw new BusinessException(ErrorCode.CONFLICT, "Order payment already settled in state " + current);
+        }
+        if (current == OrderStatus.PAYMENT_PENDING) {
+            if (order.getPaymentId() != null && !order.getPaymentId().equals(request.paymentId())) {
+                throw new BusinessException(ErrorCode.CONFLICT, "Order already has an active payment attempt in progress");
+            }
+            order.syncPaymentSnapshot(request.paymentId(), request.paymentStatus(), null, null, Instant.now());
+            orderRepository.save(order);
+            return toPaymentContext(order);
+        }
+
+        if (current != OrderStatus.AWAITING_PAYMENT
+                && current != OrderStatus.PAYMENT_FAILED
+                && current != OrderStatus.PAYMENT_AUTHORIZED) {
+            throw new BusinessException(ErrorCode.CONFLICT, "Order cannot accept payment in state " + current);
+        }
+
+        Instant now = Instant.now();
+        if (order.getReservationExpiresAt() != null && !order.getReservationExpiresAt().isAfter(now)) {
+            throw new BusinessException(
+                    ErrorCode.CONFLICT,
+                    "Order inventory reservations expired at " + order.getReservationExpiresAt() + "; cannot charge payment"
+            );
+        }
+
+        List<OrderItem> items = itemRepository.findByOrderIdOrderByLineNumberAsc(orderId);
+        if (items.isEmpty() || items.stream().anyMatch(i -> i.getReservationStatus() != OrderItemReservationStatus.RESERVED)) {
+            throw new BusinessException(ErrorCode.CONFLICT, "Order line reservations are no longer active for payment");
+        }
+
+        OrderStatus prev = order.transitionTo(OrderStatus.PAYMENT_PENDING, "Payment lock acquired [" + request.paymentId() + "]");
+        order.syncPaymentSnapshot(request.paymentId(), request.paymentStatus() != null ? request.paymentStatus() : "PENDING", null, null, now);
+        orderRepository.save(order);
+        historyRepository.save(new OrderStatusHistory(
+                order, prev, OrderStatus.PAYMENT_PENDING,
+                "Locked order for payment attempt " + request.paymentId(),
+                actor.userId(), actor.email(), correlationId
+        ));
+        return toPaymentContext(order);
+    }
+
+    @Transactional
+    public void markPaymentAuthorized(
+            UUID orderId,
+            PaymentStatusSyncRequest request,
+            ActorContext actor,
+            String correlationId
+    ) {
+        Order order = orderRepository.findByIdForUpdate(orderId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "Order not found"));
+        order.syncPaymentSnapshot(request.paymentId(), request.paymentStatus(), null, null, Instant.now());
+        if (order.getStatus() == OrderStatus.PAYMENT_PENDING || order.getStatus() == OrderStatus.AWAITING_PAYMENT) {
+            OrderStatus prev = order.transitionTo(OrderStatus.PAYMENT_AUTHORIZED, request.reason());
+            historyRepository.save(new OrderStatusHistory(
+                    order, prev, OrderStatus.PAYMENT_AUTHORIZED,
+                    request.reason() != null ? request.reason() : "Payment authorized pending capture",
+                    actor.userId(), actor.email(), correlationId
+            ));
+        }
+        orderRepository.save(order);
+    }
+
+    @Transactional
+    public void markPaymentFailed(
+            UUID orderId,
+            PaymentStatusSyncRequest request,
+            ActorContext actor,
+            String correlationId
+    ) {
+        Order order = orderRepository.findByIdForUpdate(orderId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "Order not found"));
+        order.syncPaymentSnapshot(request.paymentId(), request.paymentStatus(), null, null, Instant.now());
+        if (order.getStatus() == OrderStatus.PAYMENT_PENDING || order.getStatus() == OrderStatus.PAYMENT_AUTHORIZED) {
+            String reason = request.reason() != null && !request.reason().isBlank() ? request.reason() : "Payment failed";
+            OrderStatus prev = order.transitionTo(OrderStatus.PAYMENT_FAILED, reason);
+            historyRepository.save(new OrderStatusHistory(
+                    order, prev, OrderStatus.PAYMENT_FAILED, reason,
+                    actor.userId(), actor.email(), correlationId
+            ));
+        }
+        orderRepository.save(order);
+    }
+
+    @Transactional
+    public void releasePaymentLockToAwaitingPayment(
+            UUID orderId,
+            PaymentStatusSyncRequest request,
+            ActorContext actor,
+            String correlationId
+    ) {
+        Order order = orderRepository.findByIdForUpdate(orderId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "Order not found"));
+        order.syncPaymentSnapshot(request.paymentId(), request.paymentStatus(), null, null, Instant.now());
+        if (order.getStatus() == OrderStatus.PAYMENT_PENDING || order.getStatus() == OrderStatus.PAYMENT_AUTHORIZED) {
+            String reason = request.reason() != null && !request.reason().isBlank() ? request.reason() : "Payment voided/cancelled";
+            OrderStatus prev = order.transitionTo(OrderStatus.AWAITING_PAYMENT, reason);
+            historyRepository.save(new OrderStatusHistory(
+                    order, prev, OrderStatus.AWAITING_PAYMENT, reason,
+                    actor.userId(), actor.email(), correlationId
+            ));
+        }
+        orderRepository.save(order);
+    }
+
+    public record CaptureConfirmPrep(OrderStatus orderStatus, boolean readyToConfirm) {
+    }
+
+    @Transactional
+    public CaptureConfirmPrep prepareCaptureConfirmationIntents(
+            UUID orderId,
+            PaymentCaptureConfirmRequest request,
+            int maxAttempts,
+            ActorContext actor,
+            String correlationId
+    ) {
+        Order order = orderRepository.findByIdForUpdate(orderId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "Order not found"));
+
+        if (!order.getCurrency().equalsIgnoreCase(request.currency())) {
+            throw new BusinessException(ErrorCode.CONFLICT, "Captured currency mismatch against order currency " + order.getCurrency());
+        }
+        if (order.getTotalAmount().compareTo(request.capturedAmount()) != 0) {
+            throw new BusinessException(ErrorCode.CONFLICT, "Captured amount mismatch against authoritative order total " + order.getTotalAmount());
+        }
+
+        OrderStatus current = order.getStatus();
+        if (current == OrderStatus.CONFIRMED) {
+            order.syncPaymentSnapshot(request.paymentId(), "CAPTURED", request.capturedAmount(), null, Instant.now());
+            orderRepository.save(order);
+            return new CaptureConfirmPrep(OrderStatus.CONFIRMED, false);
+        }
+        if (current == OrderStatus.COMPENSATION_REQUIRED || current == OrderStatus.EXPIRED || current == OrderStatus.CANCELLED || current == OrderStatus.CANCELLATION_PENDING) {
+            order.syncPaymentSnapshot(request.paymentId(), "CAPTURED", request.capturedAmount(), null, Instant.now());
+            orderRepository.save(order);
+            return new CaptureConfirmPrep(current, false);
+        }
+
+        order.syncPaymentSnapshot(request.paymentId(), "CAPTURED", request.capturedAmount(), null, Instant.now());
+        if (current != OrderStatus.PAYMENT_CONFIRMING_INVENTORY) {
+            if (current == OrderStatus.AWAITING_PAYMENT || current == OrderStatus.PAYMENT_FAILED || current == OrderStatus.PAYMENT_AUTHORIZED) {
+                OrderStatus locked = order.transitionTo(OrderStatus.PAYMENT_PENDING, "Locking order for captured payment confirmation");
+                historyRepository.save(new OrderStatusHistory(
+                        order, locked, OrderStatus.PAYMENT_PENDING,
+                        "Payment capture received [" + request.paymentId() + "]",
+                        actor.userId(), actor.email(), correlationId
+                ));
+            }
+            OrderStatus prev = order.transitionTo(OrderStatus.PAYMENT_CONFIRMING_INVENTORY, "Payment captured; confirming inventory reservations");
+            historyRepository.save(new OrderStatusHistory(
+                    order, prev, OrderStatus.PAYMENT_CONFIRMING_INVENTORY,
+                    "Payment captured (" + request.providerTransactionRef() + "); confirming warehouse stock",
+                    actor.userId(), actor.email(), correlationId
+            ));
+        }
+        orderRepository.save(order);
+
+        List<OrderItem> items = itemRepository.findByOrderIdOrderByLineNumberAsc(orderId);
+        List<OrderOperationIntent> existingIntents = intentRepository.findByOrderIdOrderByCreatedAtAsc(orderId);
+
+        for (OrderItem item : items) {
+            if (item.getReservationStatus() == OrderItemReservationStatus.RESERVED && item.getReservationId() != null) {
+                boolean hasOpenConfirm = existingIntents.stream().anyMatch(in ->
+                        in.getOperationType() == OperationIntentType.CONFIRM_ITEM
+                                && in.getOrderItem() != null
+                                && in.getOrderItem().getId().equals(item.getId())
+                                && (in.getStatus() == OperationIntentStatus.PENDING
+                                || in.getStatus() == OperationIntentStatus.IN_PROGRESS
+                                || in.getStatus() == OperationIntentStatus.FAILED_RETRYABLE));
+                if (!hasOpenConfirm) {
+                    String confirmKey = "ord:" + orderId + ":item:" + item.getId() + ":confirm:" + UUID.randomUUID().toString().substring(0, 8);
+                    intentRepository.save(new OrderOperationIntent(
+                            order,
+                            item,
+                            OperationIntentType.CONFIRM_ITEM,
+                            confirmKey,
+                            item.getProductId(),
+                            item.getWarehouseId(),
+                            item.getReservationId(),
+                            item.getQuantity(),
+                            maxAttempts,
+                            correlationId
+                    ));
+                }
+            }
+        }
+        return new CaptureConfirmPrep(OrderStatus.PAYMENT_CONFIRMING_INVENTORY, true);
+    }
+
+    @Transactional
+    public void recordConfirmSucceeded(UUID intentId, UUID itemId) {
+        OrderOperationIntent intent = intentRepository.findByIdForUpdate(intentId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "Intent not found"));
+        OrderItem item = itemRepository.findByIdForUpdate(itemId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "Order item not found"));
+        item.markConfirmed();
+        intent.markSucceeded(item.getReservationId(), 200);
+        itemRepository.save(item);
+        intentRepository.save(intent);
+    }
+
+    @Transactional
+    public boolean recordConfirmRetryableFailure(
+            UUID intentId,
+            UUID itemId,
+            Integer httpStatus,
+            String errorCode,
+            String message,
+            long retryBackoffSeconds
+    ) {
+        OrderOperationIntent intent = intentRepository.findByIdForUpdate(intentId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "Intent not found"));
+        OrderItem item = itemRepository.findByIdForUpdate(itemId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "Order item not found"));
+        boolean exhausted = intent.getAttemptCount() >= intent.getMaxAttempts();
+        if (exhausted) {
+            intent.markTerminalFailure(httpStatus, errorCode, "Confirm retries exhausted: " + message);
+            item.markFailed(message);
+        } else {
+            intent.markRetryableFailure(
+                    httpStatus, errorCode, message,
+                    Instant.now().plusSeconds(Math.max(1L, retryBackoffSeconds * intent.getAttemptCount()))
+            );
+            item.markConfirmationFailure(message);
+        }
+        intentRepository.save(intent);
+        itemRepository.save(item);
+        return exhausted;
+    }
+
+    @Transactional
+    public void recordConfirmTerminalFailure(
+            UUID intentId,
+            UUID itemId,
+            boolean expired,
+            Integer httpStatus,
+            String errorCode,
+            String message
+    ) {
+        OrderOperationIntent intent = intentRepository.findByIdForUpdate(intentId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "Intent not found"));
+        OrderItem item = itemRepository.findByIdForUpdate(itemId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "Order item not found"));
+        intent.markTerminalFailure(httpStatus, errorCode, message);
+        if (expired) {
+            item.markExpired();
+        } else {
+            item.markFailed(message);
+        }
+        intentRepository.save(intent);
+        itemRepository.save(item);
+    }
+
+    @Transactional
+    public boolean finalizeOrderConfirmedIfAllItemsConfirmed(UUID orderId, ActorContext actor, String correlationId) {
+        Order order = orderRepository.findByIdForUpdate(orderId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "Order not found"));
+        if (order.getStatus() == OrderStatus.CONFIRMED) {
+            return true;
+        }
+        if (order.getStatus() != OrderStatus.PAYMENT_CONFIRMING_INVENTORY) {
+            return false;
+        }
+        if (!"CAPTURED".equalsIgnoreCase(order.getPaymentStatus()) || order.getPaidAmount().compareTo(order.getTotalAmount()) != 0) {
+            return false;
+        }
+        List<OrderItem> items = itemRepository.findByOrderIdOrderByLineNumberAsc(orderId);
+        if (items.isEmpty() || items.stream().anyMatch(i -> i.getReservationStatus() != OrderItemReservationStatus.CONFIRMED)) {
+            return false;
+        }
+        OrderStatus prev = order.transitionTo(OrderStatus.CONFIRMED, "Payment captured and all inventory reservations confirmed");
+        orderRepository.save(order);
+        historyRepository.save(new OrderStatusHistory(
+                order, prev, OrderStatus.CONFIRMED,
+                "Order confirmed: payment captured and warehouse stock deducted",
+                actor.userId(), actor.email(), correlationId
+        ));
+        return true;
+    }
+
+    public record ConfirmationCompensationPlan(List<UUID> reverseConfirmIntentIds, List<UUID> releaseIntentIds) {
+    }
+
+    @Transactional
+    public ConfirmationCompensationPlan prepareCompensationReversalsAndEscalate(
+            UUID orderId,
+            String failureReason,
+            int maxAttempts,
+            ActorContext actor,
+            String correlationId
+    ) {
+        Order order = orderRepository.findByIdForUpdate(orderId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "Order not found"));
+        if (order.getStatus() == OrderStatus.PAYMENT_CONFIRMING_INVENTORY) {
+            OrderStatus prev = order.transitionTo(OrderStatus.COMPENSATION_REQUIRED, failureReason);
+            orderRepository.save(order);
+            historyRepository.save(new OrderStatusHistory(
+                    order, prev, OrderStatus.COMPENSATION_REQUIRED, failureReason,
+                    actor.userId(), actor.email(), correlationId
+            ));
+        }
+
+        List<OrderItem> items = itemRepository.findByOrderIdOrderByLineNumberAsc(orderId);
+        List<OrderOperationIntent> existingIntents = intentRepository.findByOrderIdOrderByCreatedAtAsc(orderId);
+        List<UUID> reverseIds = new ArrayList<>();
+        List<UUID> releaseIds = new ArrayList<>();
+
+        for (OrderItem item : items) {
+            if (item.getReservationId() == null) {
+                continue;
+            }
+            if (item.getReservationStatus() == OrderItemReservationStatus.CONFIRMED) {
+                Optional<OrderOperationIntent> openRev = existingIntents.stream()
+                        .filter(in -> in.getOperationType() == OperationIntentType.REVERSE_CONFIRMATION
+                                && in.getOrderItem() != null
+                                && in.getOrderItem().getId().equals(item.getId())
+                                && in.getStatus() != OperationIntentStatus.FAILED_TERMINAL
+                                && in.getStatus() != OperationIntentStatus.COMPENSATED)
+                        .findFirst();
+                if (openRev.isPresent()) {
+                    reverseIds.add(openRev.get().getId());
+                } else {
+                    String revKey = "ord:" + orderId + ":item:" + item.getId() + ":revconf:" + UUID.randomUUID().toString().substring(0, 8);
+                    OrderOperationIntent saved = intentRepository.save(new OrderOperationIntent(
+                            order,
+                            item,
+                            OperationIntentType.REVERSE_CONFIRMATION,
+                            revKey,
+                            item.getProductId(),
+                            item.getWarehouseId(),
+                            item.getReservationId(),
+                            item.getQuantity(),
+                            maxAttempts,
+                            correlationId
+                    ));
+                    reverseIds.add(saved.getId());
+                }
+            } else if (item.getReservationStatus() == OrderItemReservationStatus.RESERVED
+                    || item.getReservationStatus() == OrderItemReservationStatus.RELEASE_PENDING) {
+                Optional<OrderOperationIntent> openRel = existingIntents.stream()
+                        .filter(in -> in.getOperationType() == OperationIntentType.RELEASE_ITEM
+                                && in.getOrderItem() != null
+                                && in.getOrderItem().getId().equals(item.getId())
+                                && in.getStatus() != OperationIntentStatus.FAILED_TERMINAL
+                                && in.getStatus() != OperationIntentStatus.COMPENSATED)
+                        .findFirst();
+                if (openRel.isPresent()) {
+                    releaseIds.add(openRel.get().getId());
+                } else {
+                    item.markReleasePending();
+                    itemRepository.save(item);
+                    String relKey = "ord:" + orderId + ":item:" + item.getId() + ":release:" + UUID.randomUUID().toString().substring(0, 8);
+                    OrderOperationIntent saved = intentRepository.save(new OrderOperationIntent(
+                            order,
+                            item,
+                            OperationIntentType.RELEASE_ITEM,
+                            relKey,
+                            item.getProductId(),
+                            item.getWarehouseId(),
+                            item.getReservationId(),
+                            item.getQuantity(),
+                            maxAttempts,
+                            correlationId
+                    ));
+                    releaseIds.add(saved.getId());
+                }
+            }
+        }
+        return new ConfirmationCompensationPlan(reverseIds, releaseIds);
+    }
+
+    @Transactional
+    public void recordReverseConfirmationCompensated(UUID intentId, UUID itemId, String reason) {
+        OrderOperationIntent intent = intentRepository.findByIdForUpdate(intentId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "Intent not found"));
+        OrderItem item = itemRepository.findByIdForUpdate(itemId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "Order item not found"));
+        intent.markCompensated(200);
+        item.markReversed(reason);
+        intentRepository.save(intent);
+        itemRepository.save(item);
+    }
+
+    @Transactional
+    public void completeCompensatedOrder(
+            UUID orderId,
+            PaymentRefundSyncRequest request,
+            ActorContext actor,
+            String correlationId
+    ) {
+        Order order = orderRepository.findByIdForUpdate(orderId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "Order not found"));
+        order.syncPaymentSnapshot(request.paymentId(), request.paymentStatus(), null, request.refundedAmount(), Instant.now());
+
+        if (order.getStatus() == OrderStatus.CANCELLED || order.getStatus() == OrderStatus.EXPIRED) {
+            orderRepository.save(order);
+            return;
+        }
+
+        if (order.getStatus() == OrderStatus.COMPENSATION_REQUIRED) {
+            OrderStatus target = request.expiredDuringConfirmation() ? OrderStatus.EXPIRED : OrderStatus.CANCELLED;
+            String reason = request.reason() != null && !request.reason().isBlank()
+                    ? request.reason()
+                    : "Compensating refund and inventory reversal completed";
+            OrderStatus prev = order.transitionTo(target, reason);
+            historyRepository.save(new OrderStatusHistory(
+                    order, prev, target, reason, actor.userId(), actor.email(), correlationId
+            ));
+        }
+        orderRepository.save(order);
+    }
+
+    @Transactional
+    public void syncConfirmedOrderRefund(UUID orderId, PaymentRefundSyncRequest request) {
+        Order order = orderRepository.findByIdForUpdate(orderId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "Order not found"));
+        order.syncPaymentSnapshot(request.paymentId(), request.paymentStatus(), null, request.refundedAmount(), Instant.now());
+        orderRepository.save(order);
+    }
+
+    private static OrderPaymentContextResponse toPaymentContext(Order order) {
+        return new OrderPaymentContextResponse(
+                order.getId(),
+                order.getOrderNumber(),
+                order.getCustomer().getId(),
+                order.getCustomer().getCustomerCode(),
+                order.getCustomer().getFullName(),
+                order.getCustomer().getEmail(),
+                order.getStatus(),
+                order.getCurrency(),
+                order.getSubtotalAmount(),
+                order.getTaxAmount(),
+                order.getShippingAmount(),
+                order.getTotalAmount(),
+                order.getReservationExpiresAt(),
+                order.getPaymentId(),
+                order.getPaymentStatus(),
+                order.getPaidAmount(),
+                order.getRefundedAmount()
+        );
     }
 }

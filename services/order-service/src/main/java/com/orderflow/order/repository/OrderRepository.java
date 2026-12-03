@@ -38,7 +38,7 @@ public interface OrderRepository extends JpaRepository<Order, UUID>, JpaSpecific
 
     @Query("""
             SELECT o.id FROM Order o
-            WHERE o.status IN ('INVENTORY_RESERVED', 'AWAITING_PAYMENT', 'INVENTORY_PENDING')
+            WHERE o.status IN ('INVENTORY_RESERVED', 'AWAITING_PAYMENT', 'INVENTORY_PENDING', 'PAYMENT_AUTHORIZED', 'PAYMENT_FAILED')
               AND o.reservationExpiresAt IS NOT NULL
               AND o.reservationExpiresAt <= :now
             ORDER BY o.reservationExpiresAt ASC
@@ -47,7 +47,7 @@ public interface OrderRepository extends JpaRepository<Order, UUID>, JpaSpecific
 
     @Query("""
             SELECT o.id FROM Order o
-            WHERE o.status IN ('INVENTORY_PENDING', 'CANCELLATION_PENDING')
+            WHERE o.status IN ('INVENTORY_PENDING', 'CANCELLATION_PENDING', 'PAYMENT_CONFIRMING_INVENTORY', 'COMPENSATION_REQUIRED', 'PAYMENT_PENDING')
             ORDER BY o.updatedAt ASC
             """)
     List<UUID> findInFlightOrderIds(Pageable pageable);
@@ -69,7 +69,13 @@ public interface OrderRepository extends JpaRepository<Order, UUID>, JpaSpecific
             if (status != null) {
                 predicates.add(cb.equal(root.get("status"), status));
             } else if (failedOnly) {
-                predicates.add(root.get("status").in(OrderStatus.INVENTORY_FAILED, OrderStatus.CANCELLATION_PENDING));
+                predicates.add(root.get("status").in(
+                        OrderStatus.INVENTORY_FAILED,
+                        OrderStatus.PAYMENT_FAILED,
+                        OrderStatus.CANCELLATION_PENDING,
+                        OrderStatus.PAYMENT_CONFIRMING_INVENTORY,
+                        OrderStatus.COMPENSATION_REQUIRED
+                ));
             }
             if (customerId != null) {
                 predicates.add(cb.equal(root.get("customer").get("id"), customerId));

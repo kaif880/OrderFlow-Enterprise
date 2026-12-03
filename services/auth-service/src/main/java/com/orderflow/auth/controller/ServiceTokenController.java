@@ -54,44 +54,77 @@ public class ServiceTokenController {
             @Valid @RequestBody ServiceTokenRequest request,
             HttpServletRequest httpRequest
     ) {
-        AuthSecurityProperties.ServiceClientProperties configured = authProperties.getServiceClient();
-        String expectedId = configured.getClientId();
-        String expectedSecret = configured.getClientSecret();
+        String requestedId = request.clientId().trim();
         String clientIp = httpRequest.getRemoteAddr();
         String userAgent = httpRequest.getHeader("User-Agent");
 
-        if (expectedId == null || expectedId.isBlank() || expectedSecret == null || expectedSecret.isBlank()) {
+        RegisteredClient matched = resolveClient(
+                requestedId,
+                authProperties.getServiceClient(),
+                List.of(SecurityConstants.SCOPE_INVENTORY_ORCHESTRATION, SecurityConstants.SCOPE_ORDER_ORCHESTRATION)
+        );
+        if (matched == null) {
+            matched = resolveClient(
+                    requestedId,
+                    authProperties.getPaymentServiceClient(),
+                    List.of(SecurityConstants.SCOPE_PAYMENT_ORCHESTRATION)
+            );
+        }
+
+        if (matched == null) {
             auditService.record(
-                    "SERVICE_TOKEN_REJECTED", null, request.clientId(), null, null,
+                    "SERVICE_TOKEN_REJECTED", null, requestedId, null, null,
+                    "FAILED", "Unknown or unconfigured service client", clientIp, userAgent
+            );
+            throw new BusinessException(ErrorCode.UNAUTHORIZED, "Invalid service client credentials");
+        }
+
+        String expectedSecret = matched.props().getClientSecret();
+        if (expectedSecret == null || expectedSecret.isBlank()) {
+            auditService.record(
+                    "SERVICE_TOKEN_REJECTED", null, requestedId, null, null,
                     "FAILED", "Service-to-service client secret is not configured", clientIp, userAgent
             );
             throw new BusinessException(ErrorCode.UNAUTHORIZED, "Service-to-service credentials unavailable");
         }
 
-        boolean idMatch = MessageDigest.isEqual(
-                expectedId.getBytes(StandardCharsets.UTF_8),
-                request.clientId().trim().getBytes(StandardCharsets.UTF_8)
-        );
         boolean secretMatch = MessageDigest.isEqual(
                 expectedSecret.getBytes(StandardCharsets.UTF_8),
                 request.clientSecret().getBytes(StandardCharsets.UTF_8)
         );
-        if (!idMatch || !secretMatch) {
+        if (!secretMatch) {
             auditService.record(
-                    "SERVICE_TOKEN_REJECTED", null, request.clientId(), null, null,
+                    "SERVICE_TOKEN_REJECTED", null, requestedId, null, null,
                     "FAILED", "Invalid service client credentials", clientIp, userAgent
             );
             throw new BusinessException(ErrorCode.UNAUTHORIZED, "Invalid service client credentials");
         }
 
-        List<String> grantedScopes = List.of(SecurityConstants.SCOPE_INVENTORY_ORCHESTRATION);
-        long ttl = configured.getTokenTtlSeconds();
-        String token = jwtIssuanceService.issueServiceToken(expectedId, grantedScopes, ttl, Instant.now());
+        long ttl = matched.props().getTokenTtlSeconds();
+        String token = jwtIssuanceService.issueServiceToken(matched.props().getClientId(), matched.scopes(), ttl, Instant.now());
 
         auditService.record(
-                "SERVICE_TOKEN_ISSUED", null, expectedId + "@internal.orderflow.local", null, null,
+                "SERVICE_TOKEN_ISSUED", null, matched.props().getClientId() + "@internal.orderflow.local", null, null,
                 "SUCCESS", "Issued least-privilege internal service token", clientIp, userAgent
         );
-        return responseFactory.ok(new ServiceTokenResponse("Bearer", token, ttl, grantedScopes), httpRequest);
+        return responseFactory.ok(new ServiceTokenResponse("Bearer", token, ttl, matched.scopes()), httpRequest);
+    }
+
+    private RegisteredClient resolveClient(
+            String requestedId,
+            AuthSecurityProperties.ServiceClientProperties candidate,
+            List<String> scopes
+    ) {
+        if (candidate == null || candidate.getClientId() == null || candidate.getClientId().isBlank()) {
+            return null;
+        }
+        boolean idMatch = MessageDigest.isEqual(
+                candidate.getClientId().getBytes(StandardCharsets.UTF_8),
+                requestedId.getBytes(StandardCharsets.UTF_8)
+        );
+        return idMatch ? new RegisteredClient(candidate, scopes) : null;
+    }
+
+    private record RegisteredClient(AuthSecurityProperties.ServiceClientProperties props, List<String> scopes) {
     }
 }

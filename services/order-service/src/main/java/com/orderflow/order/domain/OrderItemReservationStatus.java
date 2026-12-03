@@ -5,6 +5,8 @@ public enum OrderItemReservationStatus {
     RESERVED,
     RELEASE_PENDING,
     RELEASED,
+    CONFIRMED,
+    REVERSED,
     FAILED,
     EXPIRED
 }

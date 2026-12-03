@@ -278,6 +278,49 @@ public class ReservationService implements InventoryReservationPort {
     }
 
     @Override
+    @Transactional
+    public ReservationResponse reverseConfirmation(UUID reservationId, String reason, ActorContext actor) {
+        StockReservation reservation = reservationRepository.findByIdForUpdate(reservationId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "Reservation not found"));
+
+        if (reservation.getStatus() != ReservationStatus.CONFIRMED) {
+            throw new BusinessException(
+                    ErrorCode.CONFLICT,
+                    "Reservation " + reservationId + " cannot reverse confirmation in status " + reservation.getStatus()
+            );
+        }
+
+        Instant now = Instant.now();
+        InventoryStock stock = stockRepository.findByProductIdAndWarehouseIdForUpdate(
+                        reservation.getProduct().getId(),
+                        reservation.getWarehouse().getId()
+                )
+                .orElseThrow(() -> new BusinessException(ErrorCode.CONFLICT, "Inventory stock missing for reservation"));
+
+        stock.reverseConfirmedReservation(reservation.getQuantity());
+        reservation.markReversed(now);
+
+        InventoryStock savedStock = stockRepository.save(stock);
+        StockReservation savedReservation = reservationRepository.save(reservation);
+
+        movementRepository.save(new StockMovement(
+                MovementType.CONFIRM_REVERSAL,
+                savedStock,
+                null,
+                savedReservation,
+                savedReservation.getQuantity(),
+                savedReservation.getOrderReference(),
+                reason != null && !reason.isBlank() ? reason.trim() : "Confirmed reservation reversed during compensation",
+                actor.userId(),
+                actor.email(),
+                MDC.get(CorrelationConstants.CORRELATION_ID_MDC_KEY)
+        ));
+
+        cacheService.evictStockAfterCommit();
+        return InventoryMappers.toReservation(savedReservation);
+    }
+
+    @Override
     @Transactional(readOnly = true)
     public ReservationResponse getReservation(UUID reservationId) {
         StockReservation reservation = reservationRepository.findWithDetailsById(reservationId)

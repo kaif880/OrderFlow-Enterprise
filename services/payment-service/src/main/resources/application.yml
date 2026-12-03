@@ -34,14 +34,43 @@ orderflow:
     id: payment-service
     display-name: Payment Service
     version: 0.1.0-SNAPSHOT
-    phase: Phase 2 - Authentication and Security
-    description: Simulated payment authorization, idempotent settlement, and refund compensation service
+    phase: Phase 5 - Enterprise Payment Processing
+    description: Simulated payment authorization, capture, idempotent recovery, and refund compensation service
     infrastructure-mode: CONFIGURED_ENV
     capabilities:
       - health-and-actuator
       - openapi-spec
       - correlation-tracing
       - rs256-jwt-resource-server
+      - simulated-payment-provider
+      - idempotent-payment-capture
+      - partial-full-refund-ledger
+      - intent-recovery-reconciliation
+  payment:
+    reconciliation-enabled: ${ORDERFLOW_PAYMENT_RECONCILIATION_ENABLED:true}
+    reconciliation-interval-ms: ${ORDERFLOW_PAYMENT_RECONCILIATION_INTERVAL_MS:30000}
+    reconciliation-initial-delay-ms: ${ORDERFLOW_PAYMENT_RECONCILIATION_INITIAL_DELAY_MS:12000}
+    intent-max-attempts: ${ORDERFLOW_PAYMENT_INTENT_MAX_ATTEMPTS:5}
+    intent-retry-backoff-seconds: ${ORDERFLOW_PAYMENT_RETRY_BACKOFF_SECONDS:10}
+    sync-max-attempts: ${ORDERFLOW_PAYMENT_SYNC_MAX_ATTEMPTS:2}
+    sync-retry-delay-ms: ${ORDERFLOW_PAYMENT_SYNC_RETRY_DELAY_MS:120}
+    simulation:
+      controls-enabled: ${ORDERFLOW_PAYMENT_SIMULATION_CONTROLS_ENABLED:false}
+      temporary-failure-count: ${ORDERFLOW_PAYMENT_SIM_TEMP_FAILURE_COUNT:1}
+      simulated-latency-ms: ${ORDERFLOW_PAYMENT_SIM_LATENCY_MS:15}
+    order:
+      base-url: http://${ORDERFLOW_ORDER_HOST:localhost}:${ORDERFLOW_ORDER_PORT:8082}
+      connect-timeout-ms: ${ORDERFLOW_PAYMENT_ORDER_CONNECT_TIMEOUT_MS:2000}
+      read-timeout-ms: ${ORDERFLOW_PAYMENT_ORDER_READ_TIMEOUT_MS:5000}
+      sync-max-attempts: ${ORDERFLOW_PAYMENT_ORDER_SYNC_MAX_ATTEMPTS:3}
+      sync-retry-delay-ms: ${ORDERFLOW_PAYMENT_ORDER_SYNC_RETRY_DELAY_MS:150}
+    service-auth:
+      auth-base-url: http://${ORDERFLOW_AUTH_HOST:localhost}:${ORDERFLOW_AUTH_PORT:8081}
+      client-id: ${ORDERFLOW_PAYMENT_SERVICE_CLIENT_ID:payment-service}
+      client-secret: ${ORDERFLOW_PAYMENT_SERVICE_CLIENT_SECRET:}
+      connect-timeout-ms: 2000
+      read-timeout-ms: 3000
+      early-refresh-seconds: 30
   security:
     jwt:
       enabled: true

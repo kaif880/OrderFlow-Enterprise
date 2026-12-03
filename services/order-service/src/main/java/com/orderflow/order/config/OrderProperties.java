@@ -12,7 +12,9 @@ public class OrderProperties {
     private int reservationTtlMinutes = 15;
     private boolean reconciliationEnabled = true;
     private long reconciliationIntervalMs = 30000;
+    private long paymentPendingStaleSeconds = 60;
     private InventoryClientProperties inventory = new InventoryClientProperties();
+    private PaymentClientProperties payment = new PaymentClientProperties();
     private ServiceAuthProperties serviceAuth = new ServiceAuthProperties();
 
     public BigDecimal getTaxRate() { return taxRate; }
@@ -25,8 +27,12 @@ public class OrderProperties {
     public void setReconciliationEnabled(boolean reconciliationEnabled) { this.reconciliationEnabled = reconciliationEnabled; }
     public long getReconciliationIntervalMs() { return reconciliationIntervalMs; }
     public void setReconciliationIntervalMs(long reconciliationIntervalMs) { this.reconciliationIntervalMs = reconciliationIntervalMs; }
+    public long getPaymentPendingStaleSeconds() { return paymentPendingStaleSeconds; }
+    public void setPaymentPendingStaleSeconds(long paymentPendingStaleSeconds) { this.paymentPendingStaleSeconds = paymentPendingStaleSeconds; }
     public InventoryClientProperties getInventory() { return inventory; }
     public void setInventory(InventoryClientProperties inventory) { this.inventory = inventory; }
+    public PaymentClientProperties getPayment() { return payment; }
+    public void setPayment(PaymentClientProperties payment) { this.payment = payment; }
     public ServiceAuthProperties getServiceAuth() { return serviceAuth; }
     public void setServiceAuth(ServiceAuthProperties serviceAuth) { this.serviceAuth = serviceAuth; }
 
@@ -53,6 +59,19 @@ public class OrderProperties {
         public void setIntentMaxAttempts(int intentMaxAttempts) { this.intentMaxAttempts = intentMaxAttempts; }
         public long getIntentRetryBackoffSeconds() { return intentRetryBackoffSeconds; }
         public void setIntentRetryBackoffSeconds(long intentRetryBackoffSeconds) { this.intentRetryBackoffSeconds = intentRetryBackoffSeconds; }
+    }
+
+    public static class PaymentClientProperties {
+        private String baseUrl = "http://localhost:8084";
+        private long connectTimeoutMs = 1500;
+        private long readTimeoutMs = 3000;
+
+        public String getBaseUrl() { return baseUrl; }
+        public void setBaseUrl(String baseUrl) { this.baseUrl = baseUrl; }
+        public long getConnectTimeoutMs() { return connectTimeoutMs; }
+        public void setConnectTimeoutMs(long connectTimeoutMs) { this.connectTimeoutMs = connectTimeoutMs; }
+        public long getReadTimeoutMs() { return readTimeoutMs; }
+        public void setReadTimeoutMs(long readTimeoutMs) { this.readTimeoutMs = readTimeoutMs; }
     }
 
     public static class ServiceAuthProperties {

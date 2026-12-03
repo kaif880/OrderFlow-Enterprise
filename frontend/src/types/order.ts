@@ -4,6 +4,12 @@ export type OrderStatus =
   | 'INVENTORY_RESERVED'
   | 'INVENTORY_FAILED'
   | 'AWAITING_PAYMENT'
+  | 'PAYMENT_PENDING'
+  | 'PAYMENT_AUTHORIZED'
+  | 'PAYMENT_FAILED'
+  | 'PAYMENT_CONFIRMING_INVENTORY'
+  | 'CONFIRMED'
+  | 'COMPENSATION_REQUIRED'
   | 'CANCELLATION_PENDING'
   | 'CANCELLED'
   | 'EXPIRED';
@@ -13,10 +19,17 @@ export type OrderItemReservationStatus =
   | 'RESERVED'
   | 'RELEASE_PENDING'
   | 'RELEASED'
+  | 'CONFIRMED'
+  | 'REVERSED'
   | 'FAILED'
   | 'EXPIRED';
 
-export type OperationIntentType = 'RESERVE_ITEM' | 'RELEASE_ITEM' | 'RECONCILE_EXPIRY';
+export type OperationIntentType =
+  | 'RESERVE_ITEM'
+  | 'RELEASE_ITEM'
+  | 'RECONCILE_EXPIRY'
+  | 'CONFIRM_ITEM'
+  | 'REVERSE_CONFIRMATION';
 
 export type OperationIntentStatus =
   | 'PENDING'
@@ -134,6 +147,10 @@ export interface OrderSummaryRow {
   itemCount: number;
   failureReason?: string | null;
   reservationExpiresAt?: string | null;
+  paymentId?: string | null;
+  paymentStatus?: string | null;
+  paidAmount?: number | null;
+  refundedAmount?: number | null;
   createdByEmail?: string | null;
   createdAt: string;
   updatedAt: string;
@@ -155,6 +172,11 @@ export interface OrderDetailRecord {
   cancellationReason?: string | null;
   notes?: string | null;
   reservationExpiresAt?: string | null;
+  paymentId?: string | null;
+  paymentStatus?: string | null;
+  paidAmount?: number | null;
+  refundedAmount?: number | null;
+  paymentUpdatedAt?: string | null;
   createdByUserId?: string | null;
   createdByEmail?: string | null;
   correlationId?: string | null;
@@ -168,6 +190,9 @@ export interface OrderDetailRecord {
 export interface OrderMetricsSummary {
   totalOrders: number;
   awaitingPaymentCount: number;
+  paymentPendingCount?: number;
+  confirmedCount?: number;
+  compensationRequiredCount?: number;
   inventoryPendingCount: number;
   inventoryFailedCount: number;
   cancellationPendingCount: number;

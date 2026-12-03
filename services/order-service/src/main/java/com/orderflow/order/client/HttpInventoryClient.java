@@ -200,6 +200,83 @@ public class HttpInventoryClient implements InventoryClient {
                 "Inventory release failed after bounded retries");
     }
 
+    @Override
+    public InventoryReservationSnapshot confirmReservation(UUID reservationId, String reason) {
+        Map<String, Object> body = Map.of("reason", reason != null ? reason : "Payment captured; confirming order inventory");
+        int maxAttempts = Math.max(1, properties.getSyncMaxAttempts());
+        InventoryClientException lastTransient = null;
+
+        for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+            try {
+                JsonNode data = executeSingleWithTokenRefresh(
+                        token -> postJson("/api/v1/inventory/reservations/" + reservationId + "/confirm", body, token));
+                return parseReservation(data);
+            } catch (InventoryClientException ex) {
+                if (ex.getCategory() == FailureCategory.TERMINAL_CONFLICT || ex.isRetryable()) {
+                    Optional<InventoryReservationSnapshot> remote = tryProbeById(reservationId);
+                    if (remote.isPresent()) {
+                        String st = remote.get().status();
+                        if ("CONFIRMED".equals(st)) {
+                            log.info("Recovered lost confirmation response from Inventory [reservationId={}]", reservationId);
+                            return remote.get();
+                        }
+                        if ("EXPIRED".equals(st)) {
+                            throw new InventoryClientException(
+                                    FailureCategory.TERMINAL_CONFLICT, ErrorCode.CONFLICT, 409,
+                                    "Inventory reservation has already expired before confirmation");
+                        }
+                    }
+                }
+                if (!ex.isRetryable()) {
+                    throw ex;
+                }
+                lastTransient = ex;
+                if (attempt < maxAttempts) {
+                    sleepQuietly(properties.getSyncRetryDelayMs() * attempt);
+                }
+            }
+        }
+        throw lastTransient != null ? lastTransient : new InventoryClientException(
+                FailureCategory.TRANSIENT_UNAVAILABLE, ErrorCode.DOWNSTREAM_UNAVAILABLE, 503,
+                "Inventory confirmation failed after bounded retries");
+    }
+
+    @Override
+    public InventoryReservationSnapshot reverseConfirmation(UUID reservationId, String reason) {
+        Map<String, Object> body = Map.of("reason", reason != null ? reason : "Compensating partial confirmation failure");
+        int maxAttempts = Math.max(1, properties.getSyncMaxAttempts());
+        InventoryClientException lastTransient = null;
+
+        for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+            try {
+                JsonNode data = executeSingleWithTokenRefresh(
+                        token -> postJson("/api/v1/inventory/reservations/" + reservationId + "/reverse-confirmation", body, token));
+                return parseReservation(data);
+            } catch (InventoryClientException ex) {
+                if (ex.getCategory() == FailureCategory.TERMINAL_CONFLICT || ex.isRetryable()) {
+                    Optional<InventoryReservationSnapshot> remote = tryProbeById(reservationId);
+                    if (remote.isPresent()) {
+                        String st = remote.get().status();
+                        if ("REVERSED".equals(st) || "RELEASED".equals(st) || "EXPIRED".equals(st)) {
+                            log.info("Idempotent confirmation reversal verified [reservationId={}, status={}]", reservationId, st);
+                            return remote.get();
+                        }
+                    }
+                }
+                if (!ex.isRetryable()) {
+                    throw ex;
+                }
+                lastTransient = ex;
+                if (attempt < maxAttempts) {
+                    sleepQuietly(properties.getSyncRetryDelayMs() * attempt);
+                }
+            }
+        }
+        throw lastTransient != null ? lastTransient : new InventoryClientException(
+                FailureCategory.TRANSIENT_UNAVAILABLE, ErrorCode.DOWNSTREAM_UNAVAILABLE, 503,
+                "Inventory confirmation reversal failed after bounded retries");
+    }
+
     private Optional<InventoryReservationSnapshot> tryProbeByKey(String idempotencyKey) {
         try {
             return findReservationByKey(idempotencyKey);

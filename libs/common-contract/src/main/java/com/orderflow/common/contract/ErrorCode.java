@@ -12,6 +12,8 @@ public enum ErrorCode {
     RESOURCE_NOT_FOUND(404, "Requested resource was not found"),
     CONFLICT(409, "Operation conflicts with current resource state"),
     INSUFFICIENT_STOCK(409, "Insufficient available inventory for requested quantity"),
+    PAYMENT_DECLINED(402, "Payment was declined by the payment provider"),
+    PAYMENT_FAILED(422, "Payment processing failed"),
     RATE_LIMIT_EXCEEDED(429, "Too many requests; please try again later"),
     NOT_IMPLEMENTED(501, "Capability is scheduled for a future implementation phase"),
     DOWNSTREAM_UNAVAILABLE(503, "Downstream service is currently unavailable"),

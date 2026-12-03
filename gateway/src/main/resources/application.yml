@@ -69,6 +69,10 @@ spring:
             - Path=/api/v1/payments/system/**
           filters:
             - RewritePath=/api/v1/payments/system/(?<segment>.*), /api/v1/system/$\{segment}
+        - id: payment-service-api
+          uri: http://${ORDERFLOW_PAYMENT_HOST:localhost}:${ORDERFLOW_PAYMENT_PORT:8084}
+          predicates:
+            - Path=/api/v1/payments/**
 
         - id: notification-service-direct
           uri: http://${ORDERFLOW_NOTIFICATION_HOST:localhost}:${ORDERFLOW_NOTIFICATION_PORT:8085}

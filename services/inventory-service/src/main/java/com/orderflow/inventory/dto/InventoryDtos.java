@@ -201,6 +201,7 @@ public final class InventoryDtos {
             Instant confirmedAt,
             Instant releasedAt,
             Instant expiredAt,
+            Instant reversedAt,
             String createdBy,
             Instant createdAt,
             Instant updatedAt

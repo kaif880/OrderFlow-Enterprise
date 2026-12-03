@@ -1,7 +1,6 @@
 # OrderFlow Enterprise — Phase 2 Verification Report (Authentication & Security)
 
 **Scope:** Phase 2 — Authentication, Asymmetric RS256 JWT Lifecycle, RBAC, Session Revocation & Operations Security UI  
-**Repository Path:** `C:\Users\Hanna\.gemini\antigravity\scratch\orderflow-enterprise`  
 **Audit Date:** 2026-12-03  
 **Audit Status:** **ALL MANDATORY PHASE 2 CHECKS PASSED**
 

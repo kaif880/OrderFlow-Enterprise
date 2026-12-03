@@ -16,6 +16,8 @@ public final class SecurityConstants {
 
     public static final String TOKEN_TYPE_SERVICE = "SERVICE";
     public static final String SCOPE_INVENTORY_ORCHESTRATION = "INVENTORY_ORCHESTRATION";
+    public static final String SCOPE_PAYMENT_ORCHESTRATION = "PAYMENT_ORCHESTRATION";
+    public static final String SCOPE_ORDER_ORCHESTRATION = "ORDER_ORCHESTRATION";
 
     public static final String REFRESH_COOKIE_NAME = "orderflow_refresh_token";
     public static final String CSRF_COOKIE_NAME = "XSRF-TOKEN";

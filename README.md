@@ -2,7 +2,7 @@
 
 OrderFlow Enterprise is a production-oriented distributed microservices platform built with **Java 21**, **Spring Boot 3.4**, **Spring Cloud Gateway**, **PostgreSQL**, **Redis**, **RabbitMQ**, and a **React + TypeScript + Tailwind CSS** operational console.
 
-> **Current Stage:** Phase 4 — Enterprise Order Processing Engine & Intent-Backed Inventory Orchestration Complete (building on Phase 1 Foundation, Phase 2 Security, and Phase 3 Inventory). `order-service` provides PostgreSQL-backed customer profiles, multi-item orders with `BigDecimal` server-side catalog/price validation and immutable snapshots, explicit 8-state order lifecycle enforcement (`CREATED` through `AWAITING_PAYMENT`, `INVENTORY_FAILED`, `CANCELLATION_PENDING`, `CANCELLED`, and `EXPIRED`), idempotent order creation, pre-persisted `order_operation_intents` for crash/restart-safe stock reservation, compensating release on partial failure or cancellation, lost-response recovery (`/reservations/by-key/{idempotencyKey}`), scheduled & manual reconciliation, least-privilege internal `SERVICE` JWT authentication (`SCOPE_INVENTORY_ORCHESTRATION`), `/api/v1/orders/**` Gateway routing, and Operations Console `/orders/**` workspaces without payment capture or RabbitMQ Sagas yet.
+> **Current Stage:** Phase 5 — Enterprise Payment Processing & Transaction Recovery Complete (building on Phase 1 Foundation, Phase 2 Security, Phase 3 Inventory, and Phase 4 Orders). `payment-service` provides simulated PCI-safe payment authorization, immediate capture, idempotent retries and lost-response reconciliation, partial/full/compensating refunds bounded by `NUMERIC(19, 4)` database constraints, an immutable `payment_transactions` financial ledger, explicit 8-state payment and 14-state order synchronization machines, automatic reversal/refund compensation on partial or expired inventory confirmation, `/api/v1/payments/**` Gateway routing, and Operations Console `/payments/**` & `/transactions` workspaces (full RabbitMQ Saga orchestration deferred to Phase 6).
 
 ## Architecture Overview
 
@@ -64,10 +64,14 @@ orderflow-enterprise/
 │   ├── ORDER_API.md
 │   ├── ORDER_ARCHITECTURE.md
 │   ├── ORDER_STATE_MACHINE.md
+│   ├── PAYMENT_API.md
+│   ├── PAYMENT_ARCHITECTURE.md
+│   ├── PAYMENT_STATE_MACHINE.md
 │   ├── PHASE_01_REPORT.md
 │   ├── PHASE_02_REPORT.md
 │   ├── PHASE_03_REPORT.md
 │   ├── PHASE_04_REPORT.md
+│   ├── PHASE_05_REPORT.md
 │   ├── RBAC_MATRIX.md
 │   ├── ROADMAP.md
 │   ├── SECURITY_ARCHITECTURE.md
@@ -124,6 +128,9 @@ npm run build
 ## Documentation Index
 
 - [Architecture Specification](docs/ARCHITECTURE.md)
+- [Payment Architecture (Phase 5)](docs/PAYMENT_ARCHITECTURE.md)
+- [Payment State Machine & Recovery (Phase 5)](docs/PAYMENT_STATE_MACHINE.md)
+- [Payment & Refund REST API Reference (Phase 5)](docs/PAYMENT_API.md)
 - [Order Processing Architecture (Phase 4)](docs/ORDER_ARCHITECTURE.md)
 - [Order State Machine & Orchestration Flows](docs/ORDER_STATE_MACHINE.md)
 - [Order & Customer REST API Reference](docs/ORDER_API.md)
@@ -140,3 +147,4 @@ npm run build
 - [Phase 2 Verification Report](docs/PHASE_02_REPORT.md)
 - [Phase 3 Verification Report](docs/PHASE_03_REPORT.md)
 - [Phase 4 Verification Report](docs/PHASE_04_REPORT.md)
+- [Phase 5 Verification Report](docs/PHASE_05_REPORT.md)

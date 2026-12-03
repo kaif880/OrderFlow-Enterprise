@@ -150,6 +150,14 @@ public class InventoryStock {
         recalculateAvailable();
     }
 
+    public void reverseConfirmedReservation(int quantity) {
+        if (quantity <= 0) {
+            throw new BusinessException(ErrorCode.CONFLICT, "Reversal quantity must be positive");
+        }
+        this.onHandQuantity = Math.addExact(this.onHandQuantity, quantity);
+        recalculateAvailable();
+    }
+
     private void recalculateAvailable() {
         this.availableQuantity = this.onHandQuantity - this.reservedQuantity;
         enforceInvariant();

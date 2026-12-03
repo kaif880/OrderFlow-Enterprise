@@ -9,5 +9,6 @@ public enum MovementType {
     RESERVE,
     CONFIRM,
     RELEASE,
-    EXPIRE
+    EXPIRE,
+    CONFIRM_REVERSAL
 }

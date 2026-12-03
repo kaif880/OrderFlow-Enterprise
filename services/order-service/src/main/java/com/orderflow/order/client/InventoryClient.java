@@ -29,6 +29,10 @@ public interface InventoryClient {
 
     InventoryReservationSnapshot releaseReservation(UUID reservationId, String reason);
 
+    InventoryReservationSnapshot confirmReservation(UUID reservationId, String reason);
+
+    InventoryReservationSnapshot reverseConfirmation(UUID reservationId, String reason);
+
     record ProductSnapshot(
             UUID id,
             String sku,

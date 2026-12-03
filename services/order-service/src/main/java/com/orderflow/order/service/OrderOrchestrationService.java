@@ -9,6 +9,8 @@ import com.orderflow.order.client.InventoryClient.InventoryReservationSnapshot;
 import com.orderflow.order.client.InventoryClient.ProductSnapshot;
 import com.orderflow.order.client.InventoryClient.WarehouseSnapshot;
 import com.orderflow.order.client.InventoryClientException;
+import com.orderflow.order.client.PaymentLookupClient;
+import com.orderflow.order.client.PaymentLookupClient.OrderPaymentSnapshot;
 import com.orderflow.order.config.OrderProperties;
 import com.orderflow.order.domain.OperationIntentStatus;
 import com.orderflow.order.domain.OperationIntentType;
@@ -23,7 +25,13 @@ import com.orderflow.order.dto.OrderDtos.CreateOrderRequest;
 import com.orderflow.order.dto.OrderDtos.OrderDetailResponse;
 import com.orderflow.order.dto.OrderDtos.OrderItemRequest;
 import com.orderflow.order.dto.OrderDtos.OrderMetricsSummaryResponse;
+import com.orderflow.order.dto.OrderDtos.OrderPaymentContextResponse;
 import com.orderflow.order.dto.OrderDtos.OrderSummaryItem;
+import com.orderflow.order.dto.OrderDtos.PaymentCaptureConfirmRequest;
+import com.orderflow.order.dto.OrderDtos.PaymentCaptureConfirmResponse;
+import com.orderflow.order.dto.OrderDtos.PaymentLockRequest;
+import com.orderflow.order.dto.OrderDtos.PaymentRefundSyncRequest;
+import com.orderflow.order.dto.OrderDtos.PaymentStatusSyncRequest;
 import com.orderflow.order.dto.OrderDtos.ReconciliationSweepResponse;
 import com.orderflow.order.repository.CustomerRepository;
 import com.orderflow.order.repository.OrderItemRepository;
@@ -65,6 +73,7 @@ public class OrderOrchestrationService {
 
     private final OrderStateStore stateStore;
     private final InventoryClient inventoryClient;
+    private final PaymentLookupClient paymentLookupClient;
     private final OrderProperties orderProperties;
     private final OrderRepository orderRepository;
     private final OrderItemRepository itemRepository;
@@ -74,6 +83,7 @@ public class OrderOrchestrationService {
     public OrderOrchestrationService(
             OrderStateStore stateStore,
             InventoryClient inventoryClient,
+            PaymentLookupClient paymentLookupClient,
             OrderProperties orderProperties,
             OrderRepository orderRepository,
             OrderItemRepository itemRepository,
@@ -82,6 +92,7 @@ public class OrderOrchestrationService {
     ) {
         this.stateStore = stateStore;
         this.inventoryClient = inventoryClient;
+        this.paymentLookupClient = paymentLookupClient;
         this.orderProperties = orderProperties;
         this.orderRepository = orderRepository;
         this.itemRepository = itemRepository;
@@ -183,6 +194,11 @@ public class OrderOrchestrationService {
         String effectiveReason = (reason != null && !reason.isBlank()) ? reason.trim() : "Order cancelled by operator";
         String correlationId = MDC.get(CorrelationConstants.CORRELATION_ID_MDC_KEY);
 
+        OrderDetailResponse preCheck = stateStore.loadOrderDetail(orderId);
+        if (!preCheck.status().isCancellable()) {
+            throw new BusinessException(ErrorCode.CONFLICT, "Order cannot be cancelled in current status " + preCheck.status());
+        }
+
         // If any in-flight RESERVE_ITEM intent might have actually succeeded before timeout/crash,
         // probe by-key before transitioning so no orphaned inventory reservation leaks!
         reconcileUnresolvedReserveIntentsBeforeCancel(orderId);
@@ -216,6 +232,10 @@ public class OrderOrchestrationService {
             orchestratePendingReserveIntents(orderId, actor, correlationId);
         } else if (status == OrderStatus.INVENTORY_PENDING) {
             orchestratePendingReserveIntents(orderId, actor, correlationId);
+        } else if (status == OrderStatus.PAYMENT_CONFIRMING_INVENTORY) {
+            executeConfirmIntents(orderId, current.orderNumber(), actor, correlationId);
+        } else if (status == OrderStatus.COMPENSATION_REQUIRED) {
+            reconcileCompensationRequiredOrder(orderId, current.failureReason(), actor, correlationId);
         } else if (status == OrderStatus.CANCELLATION_PENDING) {
             String reason = current.cancellationReason() != null ? current.cancellationReason() : "Retry pending cancellation release";
             List<UUID> releaseIntentIds = stateStore.prepareReleaseIntentsForReservedItems(
@@ -228,6 +248,66 @@ public class OrderOrchestrationService {
                     "Order cannot be retried in status " + status
             );
         }
+        return stateStore.loadOrderDetail(orderId);
+    }
+
+    public OrderPaymentContextResponse getPaymentContext(UUID orderId) {
+        return stateStore.getPaymentContext(orderId);
+    }
+
+    public OrderPaymentContextResponse lockOrderForPayment(UUID orderId, PaymentLockRequest request, ActorContext actor) {
+        return stateStore.lockOrderForPayment(orderId, request, actor, MDC.get(CorrelationConstants.CORRELATION_ID_MDC_KEY));
+    }
+
+    public OrderDetailResponse markPaymentAuthorized(UUID orderId, PaymentStatusSyncRequest request, ActorContext actor) {
+        stateStore.markPaymentAuthorized(orderId, request, actor, MDC.get(CorrelationConstants.CORRELATION_ID_MDC_KEY));
+        return stateStore.loadOrderDetail(orderId);
+    }
+
+    public OrderDetailResponse markPaymentFailed(UUID orderId, PaymentStatusSyncRequest request, ActorContext actor) {
+        stateStore.markPaymentFailed(orderId, request, actor, MDC.get(CorrelationConstants.CORRELATION_ID_MDC_KEY));
+        return stateStore.loadOrderDetail(orderId);
+    }
+
+    public OrderDetailResponse releasePaymentLock(UUID orderId, PaymentStatusSyncRequest request, ActorContext actor) {
+        stateStore.releasePaymentLockToAwaitingPayment(orderId, request, actor, MDC.get(CorrelationConstants.CORRELATION_ID_MDC_KEY));
+        return stateStore.loadOrderDetail(orderId);
+    }
+
+    public PaymentCaptureConfirmResponse confirmOrderAfterPayment(
+            UUID orderId,
+            PaymentCaptureConfirmRequest request,
+            ActorContext actor
+    ) {
+        String correlationId = MDC.get(CorrelationConstants.CORRELATION_ID_MDC_KEY);
+        OrderStateStore.CaptureConfirmPrep prep = stateStore.prepareCaptureConfirmationIntents(
+                orderId,
+                request,
+                orderProperties.getInventory().getIntentMaxAttempts(),
+                actor,
+                correlationId
+        );
+        OrderDetailResponse detail = stateStore.loadOrderDetail(orderId);
+        if (!prep.readyToConfirm()) {
+            if (prep.orderStatus() == OrderStatus.CONFIRMED) {
+                return new PaymentCaptureConfirmResponse(orderId, detail.orderNumber(), OrderStatus.CONFIRMED, "CONFIRMED", false, null);
+            }
+            boolean expired = prep.orderStatus() == OrderStatus.EXPIRED;
+            return new PaymentCaptureConfirmResponse(
+                    orderId, detail.orderNumber(), prep.orderStatus(), "COMPENSATION_REQUIRED",
+                    expired, "Order state (" + prep.orderStatus() + ") no longer allows fulfillment; payment refund required"
+            );
+        }
+        return executeConfirmIntents(orderId, detail.orderNumber(), actor, correlationId);
+    }
+
+    public OrderDetailResponse completeCompensatedOrder(UUID orderId, PaymentRefundSyncRequest request, ActorContext actor) {
+        stateStore.completeCompensatedOrder(orderId, request, actor, MDC.get(CorrelationConstants.CORRELATION_ID_MDC_KEY));
+        return stateStore.loadOrderDetail(orderId);
+    }
+
+    public OrderDetailResponse syncConfirmedOrderRefund(UUID orderId, PaymentRefundSyncRequest request) {
+        stateStore.syncConfirmedOrderRefund(orderId, request);
         return stateStore.loadOrderDetail(orderId);
     }
 
@@ -248,6 +328,22 @@ public class OrderOrchestrationService {
                         orderId, false, reason, orderProperties.getInventory().getIntentMaxAttempts(), RECONCILER_ACTOR, order.correlationId());
                 intentsProcessed += executeReleaseIntentList(orderId, relIds, reason);
                 stateStore.finalizeOrderCancelledIfNoReservedItems(orderId, reason, RECONCILER_ACTOR, order.correlationId());
+                touchedOrders.add(orderId);
+            } else if (order.status() == OrderStatus.PAYMENT_CONFIRMING_INVENTORY) {
+                PaymentCaptureConfirmResponse res = executeConfirmIntents(orderId, order.orderNumber(), RECONCILER_ACTOR, order.correlationId());
+                if ("COMPENSATION_REQUIRED".equals(res.outcome()) && order.paymentId() != null) {
+                    paymentLookupClient.requestCompensationRefund(order.paymentId(), res.reason(), res.expiredDuringConfirmation());
+                }
+                intentsProcessed++;
+                touchedOrders.add(orderId);
+            } else if (order.status() == OrderStatus.COMPENSATION_REQUIRED) {
+                reconcileCompensationRequiredOrder(orderId, order.failureReason(), RECONCILER_ACTOR, order.correlationId());
+                intentsProcessed++;
+                touchedOrders.add(orderId);
+            } else if (order.status() == OrderStatus.PAYMENT_PENDING
+                    && order.updatedAt() != null
+                    && !order.updatedAt().plusSeconds(orderProperties.getPaymentPendingStaleSeconds()).isAfter(now)) {
+                reconcileStalePaymentPendingOrder(order);
                 touchedOrders.add(orderId);
             }
         }
@@ -311,6 +407,12 @@ public class OrderOrchestrationService {
     public OrderMetricsSummaryResponse getSummary() {
         long total = orderRepository.count();
         long awaitingPayment = orderRepository.countByStatus(OrderStatus.AWAITING_PAYMENT);
+        long paymentPending = orderRepository.countByStatus(OrderStatus.PAYMENT_PENDING)
+                + orderRepository.countByStatus(OrderStatus.PAYMENT_AUTHORIZED)
+                + orderRepository.countByStatus(OrderStatus.PAYMENT_CONFIRMING_INVENTORY);
+        long confirmed = orderRepository.countByStatus(OrderStatus.CONFIRMED);
+        long compensationRequired = orderRepository.countByStatus(OrderStatus.COMPENSATION_REQUIRED)
+                + orderRepository.countByStatus(OrderStatus.PAYMENT_FAILED);
         long pending = orderRepository.countByStatus(OrderStatus.INVENTORY_PENDING);
         long failed = orderRepository.countByStatus(OrderStatus.INVENTORY_FAILED);
         long cancelPending = orderRepository.countByStatus(OrderStatus.CANCELLATION_PENDING);
@@ -327,6 +429,9 @@ public class OrderOrchestrationService {
         return new OrderMetricsSummaryResponse(
                 total,
                 awaitingPayment,
+                paymentPending,
+                confirmed,
+                compensationRequired,
                 pending,
                 failed,
                 cancelPending,
@@ -550,6 +655,259 @@ public class OrderOrchestrationService {
                 detail.correlationId()
         );
         return true;
+    }
+
+    private PaymentCaptureConfirmResponse executeConfirmIntents(
+            UUID orderId,
+            String orderNumber,
+            ActorContext actor,
+            String correlationId
+    ) {
+        List<OrderOperationIntent> allIntents = stateStore.loadOrderIntents(orderId);
+        List<OrderOperationIntent> confirmIntents = allIntents.stream()
+                .filter(in -> in.getOperationType() == OperationIntentType.CONFIRM_ITEM
+                        && (in.getStatus() == OperationIntentStatus.PENDING
+                        || in.getStatus() == OperationIntentStatus.FAILED_RETRYABLE
+                        || in.getStatus() == OperationIntentStatus.IN_PROGRESS))
+                .toList();
+
+        for (OrderOperationIntent intent : confirmIntents) {
+            if (intent.getStatus() == OperationIntentStatus.FAILED_RETRYABLE
+                    && intent.getAttemptCount() >= intent.getMaxAttempts()) {
+                return escalateAndCompensateConfirmation(
+                        orderId,
+                        orderNumber,
+                        "Exhausted bounded retries confirming inventory reservation " + intent.getTargetReservationId(),
+                        false,
+                        actor,
+                        correlationId
+                );
+            }
+
+            UUID itemId = intent.getOrderItem() != null ? intent.getOrderItem().getId() : null;
+            UUID resId = intent.getTargetReservationId();
+            if (itemId == null || resId == null) {
+                continue;
+            }
+
+            if (intent.getAttemptCount() > 0) {
+                try {
+                    Optional<InventoryReservationSnapshot> remote = inventoryClient.getReservation(resId);
+                    if (remote.isPresent()) {
+                        String st = remote.get().status();
+                        if ("CONFIRMED".equalsIgnoreCase(st)) {
+                            stateStore.recordConfirmSucceeded(intent.getId(), itemId);
+                            continue;
+                        }
+                        if ("EXPIRED".equalsIgnoreCase(st) || "RELEASED".equalsIgnoreCase(st)) {
+                            boolean expired = "EXPIRED".equalsIgnoreCase(st);
+                            stateStore.recordConfirmTerminalFailure(
+                                    intent.getId(), itemId, expired, 409, "CONFLICT",
+                                    "Reservation " + resId + " already " + st + " before confirmation"
+                            );
+                            return escalateAndCompensateConfirmation(
+                                    orderId, orderNumber,
+                                    "Reservation " + resId + " already " + st + " during payment processing",
+                                    expired, actor, correlationId
+                            );
+                        }
+                    }
+                } catch (InventoryClientException probeEx) {
+                    if (probeEx.isRetryable()) {
+                        boolean exhausted = stateStore.recordConfirmRetryableFailure(
+                                intent.getId(), itemId, probeEx.getHttpStatus(),
+                                probeEx.getErrorCode().name(), probeEx.getMessage(),
+                                orderProperties.getInventory().getIntentRetryBackoffSeconds()
+                        );
+                        if (exhausted) {
+                            return escalateAndCompensateConfirmation(
+                                    orderId, orderNumber, probeEx.getMessage(), false, actor, correlationId
+                            );
+                        }
+                        return new PaymentCaptureConfirmResponse(
+                                orderId, orderNumber, OrderStatus.PAYMENT_CONFIRMING_INVENTORY,
+                                "RETRY_PENDING", false, probeEx.getMessage()
+                        );
+                    }
+                }
+            }
+
+            stateStore.markIntentInProgress(intent.getId(), Instant.now().plusSeconds(30));
+
+            try {
+                inventoryClient.confirmReservation(resId, "Payment captured for order " + orderNumber);
+                stateStore.recordConfirmSucceeded(intent.getId(), itemId);
+            } catch (InventoryClientException ex) {
+                if (!ex.isRetryable()) {
+                    boolean expired = ex.getMessage() != null && ex.getMessage().toLowerCase().contains("expired");
+                    stateStore.recordConfirmTerminalFailure(
+                            intent.getId(), itemId, expired, ex.getHttpStatus(), ex.getErrorCode().name(), ex.getMessage()
+                    );
+                    return escalateAndCompensateConfirmation(
+                            orderId, orderNumber, ex.getMessage(), expired, actor, correlationId
+                    );
+                }
+
+                boolean exhausted = stateStore.recordConfirmRetryableFailure(
+                        intent.getId(), itemId, ex.getHttpStatus(), ex.getErrorCode().name(), ex.getMessage(),
+                        orderProperties.getInventory().getIntentRetryBackoffSeconds()
+                );
+                if (exhausted) {
+                    return escalateAndCompensateConfirmation(
+                            orderId, orderNumber,
+                            "Inventory confirmation retries exhausted: " + ex.getMessage(),
+                            false, actor, correlationId
+                    );
+                }
+                return new PaymentCaptureConfirmResponse(
+                        orderId, orderNumber, OrderStatus.PAYMENT_CONFIRMING_INVENTORY,
+                        "RETRY_PENDING", false, ex.getMessage()
+                );
+            }
+        }
+
+        boolean confirmed = stateStore.finalizeOrderConfirmedIfAllItemsConfirmed(orderId, actor, correlationId);
+        if (confirmed) {
+            return new PaymentCaptureConfirmResponse(orderId, orderNumber, OrderStatus.CONFIRMED, "CONFIRMED", false, null);
+        }
+
+        OrderDetailResponse refreshed = stateStore.loadOrderDetail(orderId);
+        boolean hasExpiredOrFailedItem = refreshed.items().stream().anyMatch(i ->
+                i.reservationStatus() == OrderItemReservationStatus.EXPIRED
+                        || i.reservationStatus() == OrderItemReservationStatus.FAILED
+                        || i.reservationStatus() == OrderItemReservationStatus.RELEASED);
+        if (hasExpiredOrFailedItem) {
+            boolean anyExpired = refreshed.items().stream().anyMatch(i -> i.reservationStatus() == OrderItemReservationStatus.EXPIRED);
+            return escalateAndCompensateConfirmation(
+                    orderId, orderNumber,
+                    "Order line inventory no longer reserved before final confirmation",
+                    anyExpired, actor, correlationId
+            );
+        }
+
+        return new PaymentCaptureConfirmResponse(
+                orderId, orderNumber, refreshed.status(), "RETRY_PENDING", false,
+                "Inventory confirmation incomplete; recovery retry queued"
+        );
+    }
+
+    private PaymentCaptureConfirmResponse escalateAndCompensateConfirmation(
+            UUID orderId,
+            String orderNumber,
+            String failureReason,
+            boolean expiredDuringConfirm,
+            ActorContext actor,
+            String correlationId
+    ) {
+        OrderStateStore.ConfirmationCompensationPlan plan = stateStore.prepareCompensationReversalsAndEscalate(
+                orderId, failureReason, orderProperties.getInventory().getIntentMaxAttempts(), actor, correlationId
+        );
+        executeReverseConfirmIntentList(orderId, plan.reverseConfirmIntentIds(), "Compensating partial confirmation: " + failureReason);
+        executeReleaseIntentList(orderId, plan.releaseIntentIds(), "Releasing remaining holds: " + failureReason);
+
+        return new PaymentCaptureConfirmResponse(
+                orderId, orderNumber, OrderStatus.COMPENSATION_REQUIRED,
+                "COMPENSATION_REQUIRED", expiredDuringConfirm, failureReason
+        );
+    }
+
+    private void executeReverseConfirmIntentList(UUID orderId, List<UUID> reverseIntentIds, String reason) {
+        for (UUID intentId : reverseIntentIds) {
+            OrderOperationIntent intent = intentRepository.findById(intentId).orElse(null);
+            if (intent == null || intent.getStatus() == OperationIntentStatus.COMPENSATED || intent.getOrderItem() == null) {
+                continue;
+            }
+            UUID itemId = intent.getOrderItem().getId();
+            UUID resId = intent.getTargetReservationId();
+            if (resId == null) {
+                continue;
+            }
+            stateStore.markIntentInProgress(intentId, Instant.now().plusSeconds(30));
+            try {
+                inventoryClient.reverseConfirmation(resId, reason);
+                stateStore.recordReverseConfirmationCompensated(intentId, itemId, reason);
+            } catch (InventoryClientException ex) {
+                log.warn("Confirmation reversal intent failed [orderId={}, reservationId={}]: {}", orderId, resId, ex.getMessage());
+                stateStore.recordReleaseFailure(
+                        intentId, ex.getHttpStatus(), ex.getErrorCode().name(), ex.getMessage(),
+                        orderProperties.getInventory().getIntentRetryBackoffSeconds()
+                );
+            }
+        }
+    }
+
+    private void reconcileCompensationRequiredOrder(UUID orderId, String failureReason, ActorContext actor, String correlationId) {
+        String reason = failureReason != null ? failureReason : "Compensation recovery sweep";
+        OrderStateStore.ConfirmationCompensationPlan plan = stateStore.prepareCompensationReversalsAndEscalate(
+                orderId, reason, orderProperties.getInventory().getIntentMaxAttempts(), actor, correlationId
+        );
+        executeReverseConfirmIntentList(orderId, plan.reverseConfirmIntentIds(), "Retry confirmation reversal: " + reason);
+        executeReleaseIntentList(orderId, plan.releaseIntentIds(), "Retry release hold: " + reason);
+
+        OrderDetailResponse current = stateStore.loadOrderDetail(orderId);
+        if (current.paymentId() != null) {
+            boolean anyExpired = current.items().stream().anyMatch(i -> i.reservationStatus() == OrderItemReservationStatus.EXPIRED);
+            Optional<OrderPaymentSnapshot> payOpt = paymentLookupClient.findLatestPaymentForOrder(orderId);
+            if (payOpt.isPresent()) {
+                OrderPaymentSnapshot pay = payOpt.get();
+                if ("REFUNDED".equalsIgnoreCase(pay.status())) {
+                    stateStore.completeCompensatedOrder(
+                            orderId,
+                            new PaymentRefundSyncRequest(pay.paymentId(), pay.status(), pay.refundedAmount(), true, anyExpired, reason, actor.userId(), actor.email()),
+                            actor, correlationId
+                    );
+                } else if ("CAPTURED".equalsIgnoreCase(pay.status()) || "PARTIALLY_REFUNDED".equalsIgnoreCase(pay.status())) {
+                    paymentLookupClient.requestCompensationRefund(pay.paymentId(), reason, anyExpired);
+                }
+            }
+        }
+    }
+
+    private void reconcileStalePaymentPendingOrder(OrderDetailResponse order) {
+        Optional<OrderPaymentSnapshot> payOpt = paymentLookupClient.findLatestPaymentForOrder(order.id());
+        if (payOpt.isEmpty()) {
+            stateStore.releasePaymentLockToAwaitingPayment(
+                    order.id(),
+                    new PaymentStatusSyncRequest(
+                            order.paymentId() != null ? order.paymentId() : UUID.randomUUID(),
+                            "CANCELLED",
+                            "Released stale payment lock with no persisted payment",
+                            RECONCILER_ACTOR.userId(),
+                            RECONCILER_ACTOR.email()
+                    ),
+                    RECONCILER_ACTOR,
+                    order.correlationId()
+            );
+            return;
+        }
+        OrderPaymentSnapshot pay = payOpt.get();
+        if ("CAPTURED".equalsIgnoreCase(pay.status())) {
+            PaymentCaptureConfirmResponse confirmRes = confirmOrderAfterPayment(
+                    order.id(),
+                    new PaymentCaptureConfirmRequest(
+                            pay.paymentId(), pay.capturedAmount(), pay.currency(),
+                            pay.status(), pay.providerCaptureRef(),
+                            RECONCILER_ACTOR.userId(), RECONCILER_ACTOR.email()
+                    ),
+                    RECONCILER_ACTOR
+            );
+            if ("COMPENSATION_REQUIRED".equals(confirmRes.outcome())) {
+                paymentLookupClient.requestCompensationRefund(pay.paymentId(), confirmRes.reason(), confirmRes.expiredDuringConfirmation());
+            }
+        } else if ("AUTHORIZED".equalsIgnoreCase(pay.status())) {
+            markPaymentAuthorized(order.id(), new PaymentStatusSyncRequest(
+                    pay.paymentId(), pay.status(), "Recovered AUTHORIZED status from Payment Service",
+                    RECONCILER_ACTOR.userId(), RECONCILER_ACTOR.email()), RECONCILER_ACTOR);
+        } else if ("FAILED".equalsIgnoreCase(pay.status())) {
+            markPaymentFailed(order.id(), new PaymentStatusSyncRequest(
+                    pay.paymentId(), pay.status(),
+                    pay.failureReason() != null ? pay.failureReason() : "Recovered FAILED status from Payment Service",
+                    RECONCILER_ACTOR.userId(), RECONCILER_ACTOR.email()), RECONCILER_ACTOR);
+        } else if ("CANCELLED".equalsIgnoreCase(pay.status()) || "VOIDED".equalsIgnoreCase(pay.status())) {
+            releasePaymentLock(order.id(), new PaymentStatusSyncRequest(
+                    pay.paymentId(), pay.status(), "Recovered cancelled/voided lock from Payment Service",
+                    RECONCILER_ACTOR.userId(), RECONCILER_ACTOR.email()), RECONCILER_ACTOR);
+        }
     }
 
     private WarehouseSnapshot loadActiveWarehouse(UUID warehouseId, Map<UUID, WarehouseSnapshot> cache) {

@@ -77,7 +77,7 @@ export function OrdersWorkspacePage() {
         title="Order Processing Engine"
         description="Server-validated order submission, intent-backed multi-warehouse reservations, compensation, and recovery."
         breadcrumbs={[{ label: 'Operations' }, { label: 'Orders' }]}
-        badge={<StatusBadge status="ACTIVE" label="Phase 4 Live" />}
+        badge={<StatusBadge status="ACTIVE" label="Phase 5 Integrated" />}
         actions={
           <div className="flex items-center gap-2">
             {canEdit && (
@@ -136,17 +136,17 @@ export function OrdersWorkspacePage() {
         />
         <MetricCard
           label="In-Flight Pending"
-          value={fmt((summary?.inventoryPendingCount ?? 0) + (summary?.cancellationPendingCount ?? 0))}
-          detail={summary ? `${summary.recoverableIntentCount} active intents` : 'Reconciler queue'}
+          value={fmt((summary?.inventoryPendingCount ?? 0) + (summary?.cancellationPendingCount ?? 0) + (summary?.paymentPendingCount ?? 0))}
+          detail={summary ? `${summary.confirmedCount ?? 0} confirmed · ${summary.recoverableIntentCount} intents` : 'Reconciler queue'}
           icon={Clock}
           tone="default"
         />
         <MetricCard
           label="Failed / Recovery"
-          value={fmt(summary?.inventoryFailedCount)}
-          detail="Requires retry or cancel"
+          value={fmt((summary?.inventoryFailedCount ?? 0) + (summary?.compensationRequiredCount ?? 0))}
+          detail="Requires retry, payment, or cancel"
           icon={AlertTriangle}
-          tone={(summary?.inventoryFailedCount ?? 0) > 0 ? 'warning' : 'default'}
+          tone={(summary?.inventoryFailedCount ?? 0) + (summary?.compensationRequiredCount ?? 0) > 0 ? 'warning' : 'default'}
         />
         <MetricCard
           label="Cancelled / Expired"

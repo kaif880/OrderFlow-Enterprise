@@ -25,3 +25,8 @@ spring:
 orderflow:
   service:
     infrastructure-mode: DEV_DOCKER_INFRA
+  payment:
+    simulation:
+      controls-enabled: true
+      temporary-failure-count: 1
+      simulated-latency-ms: 15

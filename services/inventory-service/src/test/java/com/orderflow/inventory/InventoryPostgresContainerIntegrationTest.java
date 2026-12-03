@@ -86,7 +86,7 @@ class InventoryPostgresContainerIntegrationTest {
     void flywayConstraintsAndMandatoryConcurrentReservationScenariosHoldOnPostgres16() throws Exception {
         Integer migrations = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM flyway_schema_history WHERE success = true", Integer.class);
-        assertThat(migrations).isEqualTo(3);
+        assertThat(migrations).isEqualTo(4);
         assertThat(categoryRepository.count()).isGreaterThanOrEqualTo(4);
 
         ProductCategory category = categoryRepository.findAll().get(0);

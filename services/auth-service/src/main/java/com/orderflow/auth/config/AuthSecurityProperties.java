@@ -18,6 +18,7 @@ public class AuthSecurityProperties {
     private RateLimitProperties rateLimit = new RateLimitProperties();
     private BootstrapAdminProperties bootstrapAdmin = new BootstrapAdminProperties();
     private ServiceClientProperties serviceClient = new ServiceClientProperties();
+    private ServiceClientProperties paymentServiceClient = new ServiceClientProperties("payment-service");
 
     public String getPrivateKeyPem() { return privateKeyPem; }
     public void setPrivateKeyPem(String privateKeyPem) { this.privateKeyPem = privateKeyPem; }
@@ -39,6 +40,8 @@ public class AuthSecurityProperties {
     public void setBootstrapAdmin(BootstrapAdminProperties bootstrapAdmin) { this.bootstrapAdmin = bootstrapAdmin; }
     public ServiceClientProperties getServiceClient() { return serviceClient; }
     public void setServiceClient(ServiceClientProperties serviceClient) { this.serviceClient = serviceClient; }
+    public ServiceClientProperties getPaymentServiceClient() { return paymentServiceClient; }
+    public void setPaymentServiceClient(ServiceClientProperties paymentServiceClient) { this.paymentServiceClient = paymentServiceClient; }
 
     public enum RedisFailureMode {
         FALLBACK_LOCAL,
@@ -78,6 +81,13 @@ public class AuthSecurityProperties {
         private String clientId = "order-service";
         private String clientSecret = "";
         private long tokenTtlSeconds = 300;
+
+        public ServiceClientProperties() {
+        }
+
+        public ServiceClientProperties(String clientId) {
+            this.clientId = clientId;
+        }
 
         public String getClientId() { return clientId; }
         public void setClientId(String clientId) { this.clientId = clientId; }

@@ -145,6 +145,10 @@ public final class OrderDtos {
             int itemCount,
             String failureReason,
             Instant reservationExpiresAt,
+            UUID paymentId,
+            String paymentStatus,
+            BigDecimal paidAmount,
+            BigDecimal refundedAmount,
             String createdByEmail,
             Instant createdAt,
             Instant updatedAt
@@ -167,6 +171,11 @@ public final class OrderDtos {
             String cancellationReason,
             String notes,
             Instant reservationExpiresAt,
+            UUID paymentId,
+            String paymentStatus,
+            BigDecimal paidAmount,
+            BigDecimal refundedAmount,
+            Instant paymentUpdatedAt,
             String createdByUserId,
             String createdByEmail,
             String correlationId,
@@ -181,6 +190,9 @@ public final class OrderDtos {
     public record OrderMetricsSummaryResponse(
             long totalOrders,
             long awaitingPaymentCount,
+            long paymentPendingCount,
+            long confirmedCount,
+            long compensationRequiredCount,
             long inventoryPendingCount,
             long inventoryFailedCount,
             long cancellationPendingCount,
@@ -197,6 +209,77 @@ public final class OrderDtos {
             int ordersReconciled,
             int expiredOrdersClosed,
             Instant sweptAt
+    ) {
+    }
+
+    public record OrderPaymentContextResponse(
+            UUID orderId,
+            String orderNumber,
+            UUID customerId,
+            String customerCode,
+            String customerName,
+            String customerEmail,
+            OrderStatus status,
+            String currency,
+            BigDecimal subtotalAmount,
+            BigDecimal taxAmount,
+            BigDecimal shippingAmount,
+            BigDecimal totalAmount,
+            Instant reservationExpiresAt,
+            UUID paymentId,
+            String paymentStatus,
+            BigDecimal paidAmount,
+            BigDecimal refundedAmount
+    ) {
+    }
+
+    public record PaymentLockRequest(
+            @NotNull UUID paymentId,
+            String paymentStatus,
+            String actorUserId,
+            String actorEmail
+    ) {
+    }
+
+    public record PaymentStatusSyncRequest(
+            @NotNull UUID paymentId,
+            @NotBlank String paymentStatus,
+            String reason,
+            String actorUserId,
+            String actorEmail
+    ) {
+    }
+
+    public record PaymentCaptureConfirmRequest(
+            @NotNull UUID paymentId,
+            @NotNull BigDecimal capturedAmount,
+            @NotBlank String currency,
+            String paymentStatus,
+            String providerTransactionRef,
+            String actorUserId,
+            String actorEmail
+    ) {
+    }
+
+    public record PaymentCaptureConfirmResponse(
+            UUID orderId,
+            String orderNumber,
+            OrderStatus orderStatus,
+            String outcome,
+            boolean expiredDuringConfirmation,
+            String reason
+    ) {
+    }
+
+    public record PaymentRefundSyncRequest(
+            @NotNull UUID paymentId,
+            @NotBlank String paymentStatus,
+            @NotNull BigDecimal refundedAmount,
+            boolean compensationCompleted,
+            boolean expiredDuringConfirmation,
+            String reason,
+            String actorUserId,
+            String actorEmail
     ) {
     }
 }

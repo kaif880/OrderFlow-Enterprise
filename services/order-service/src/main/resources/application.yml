@@ -51,6 +51,7 @@ orderflow:
     reservation-ttl-minutes: ${ORDERFLOW_ORDER_RESERVATION_TTL_MINUTES:15}
     reconciliation-enabled: ${ORDERFLOW_ORDER_RECONCILIATION_ENABLED:true}
     reconciliation-interval-ms: ${ORDERFLOW_ORDER_RECONCILIATION_INTERVAL_MS:30000}
+    payment-pending-stale-seconds: ${ORDERFLOW_ORDER_PAYMENT_STALE_SECONDS:60}
     inventory:
       base-url: http://${ORDERFLOW_INVENTORY_HOST:localhost}:${ORDERFLOW_INVENTORY_PORT:8083}
       connect-timeout-ms: ${ORDERFLOW_ORDER_INVENTORY_CONNECT_TIMEOUT_MS:2000}
@@ -59,6 +60,10 @@ orderflow:
       sync-retry-delay-ms: ${ORDERFLOW_ORDER_SYNC_RETRY_DELAY_MS:150}
       intent-max-attempts: ${ORDERFLOW_ORDER_INTENT_MAX_ATTEMPTS:6}
       intent-retry-backoff-seconds: ${ORDERFLOW_ORDER_INTENT_RETRY_BACKOFF_SECONDS:10}
+    payment:
+      base-url: http://${ORDERFLOW_PAYMENT_HOST:localhost}:${ORDERFLOW_PAYMENT_PORT:8084}
+      connect-timeout-ms: ${ORDERFLOW_ORDER_PAYMENT_CONNECT_TIMEOUT_MS:1500}
+      read-timeout-ms: ${ORDERFLOW_ORDER_PAYMENT_READ_TIMEOUT_MS:3000}
     service-auth:
       auth-base-url: http://${ORDERFLOW_AUTH_HOST:localhost}:${ORDERFLOW_AUTH_PORT:8081}
       client-id: ${ORDERFLOW_SERVICE_CLIENT_ID:order-service}

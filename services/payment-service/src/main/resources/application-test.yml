@@ -19,6 +19,12 @@ spring:
 orderflow:
   service:
     infrastructure-mode: TEST_H2_IN_MEMORY
+  payment:
+    reconciliation-enabled: false
+    simulation:
+      controls-enabled: true
+      temporary-failure-count: 1
+      simulated-latency-ms: 1
   security:
     jwt:
       allow-ephemeral-test-key: true

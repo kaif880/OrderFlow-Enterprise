@@ -95,7 +95,7 @@ public class ReservationController {
     }
 
     @PostMapping("/{reservationId}/confirm")
-    @PreAuthorize("hasAnyRole('ADMIN', 'INVENTORY_MANAGER', 'OPERATIONS_MANAGER')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'INVENTORY_MANAGER', 'OPERATIONS_MANAGER') or hasAuthority('SCOPE_INVENTORY_ORCHESTRATION')")
     @Operation(summary = "Confirm a RESERVED reservation and permanently deduct on-hand and reserved quantities")
     public ApiResponse<ReservationResponse> confirm(
             @AuthenticationPrincipal Jwt jwt,
@@ -122,6 +122,22 @@ public class ReservationController {
         String reason = body != null ? body.reason() : null;
         return responseFactory.ok(
                 reservationService.release(reservationId, reason, SecurityActorExtractor.fromJwt(jwt)),
+                request
+        );
+    }
+
+    @PostMapping("/{reservationId}/reverse-confirmation")
+    @PreAuthorize("hasAnyRole('ADMIN', 'INVENTORY_MANAGER', 'OPERATIONS_MANAGER') or hasAuthority('SCOPE_INVENTORY_ORCHESTRATION')")
+    @Operation(summary = "Compensate by reversing a previously confirmed stock reservation back into available on-hand inventory")
+    public ApiResponse<ReservationResponse> reverseConfirmation(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable UUID reservationId,
+            @RequestBody(required = false) ReservationActionRequest body,
+            HttpServletRequest request
+    ) {
+        String reason = body != null ? body.reason() : null;
+        return responseFactory.ok(
+                reservationService.reverseConfirmation(reservationId, reason, SecurityActorExtractor.fromJwt(jwt)),
                 request
         );
     }

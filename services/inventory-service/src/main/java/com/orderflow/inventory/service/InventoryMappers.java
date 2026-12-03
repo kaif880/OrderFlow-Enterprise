@@ -123,6 +123,7 @@ final class InventoryMappers {
                 r.getConfirmedAt(),
                 r.getReleasedAt(),
                 r.getExpiredAt(),
+                r.getReversedAt(),
                 r.getCreatedBy(),
                 r.getCreatedAt(),
                 r.getUpdatedAt()

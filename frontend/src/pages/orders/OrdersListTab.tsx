@@ -15,6 +15,12 @@ import type { OrderStatus, OrderSummaryRow } from '../../types/order';
 
 const ORDER_STATUSES: OrderStatus[] = [
   'AWAITING_PAYMENT',
+  'PAYMENT_PENDING',
+  'PAYMENT_AUTHORIZED',
+  'PAYMENT_FAILED',
+  'PAYMENT_CONFIRMING_INVENTORY',
+  'CONFIRMED',
+  'COMPENSATION_REQUIRED',
   'INVENTORY_PENDING',
   'INVENTORY_RESERVED',
   'INVENTORY_FAILED',
@@ -171,7 +177,14 @@ export function OrdersListTab() {
                       {row.currency} {Number(row.totalAmount).toFixed(2)}
                     </td>
                     <td className="px-3 py-2.5">
-                      <OrderStatusBadge status={row.status} />
+                      <div className="flex flex-wrap items-center gap-1">
+                        <OrderStatusBadge status={row.status} />
+                        {row.paymentStatus && (
+                          <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-medium text-slate-700">
+                            PAY:{row.paymentStatus}
+                          </span>
+                        )}
+                      </div>
                       {row.failureReason && (
                         <div className="mt-0.5 max-w-[220px] truncate text-[11px] text-rose-600" title={row.failureReason}>
                           {row.failureReason}

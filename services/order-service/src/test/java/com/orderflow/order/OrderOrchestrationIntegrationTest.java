@@ -423,6 +423,135 @@ class OrderOrchestrationIntegrationTest {
         assertThat(intentRepository.count()).isEqualTo(intentsBefore);
     }
 
+    @Test
+    void paymentLockBlocksConcurrentCancelAndPartialConfirmationReversesItemsSafely() throws Exception {
+        UUID customerId = createTestCustomer("CUST-PAY-01", "pay.buyer@acme.local");
+        UUID whId = UUID.randomUUID();
+        UUID prodAId = UUID.randomUUID();
+        UUID prodBId = UUID.randomUUID();
+        UUID resA1 = UUID.randomUUID();
+        UUID resB1 = UUID.randomUUID();
+        String opsJwt = signToken("ops@orderflow.local", List.of("OPERATIONS_MANAGER"));
+        String adminJwt = signToken("admin@orderflow.local", List.of("ADMIN"));
+        String svcPayToken = signServiceToken("payment-service", List.of(SecurityConstants.SCOPE_PAYMENT_ORCHESTRATION));
+
+        when(inventoryClient.getWarehouse(whId))
+                .thenReturn(new WarehouseSnapshot(whId, "WH-PAY", "Pay Hub", "ACTIVE"));
+        when(inventoryClient.getProduct(prodAId))
+                .thenReturn(new ProductSnapshot(prodAId, "SKU-PAY-A", "Switch A", new BigDecimal("100.00"), "USD", true));
+        when(inventoryClient.getProduct(prodBId))
+                .thenReturn(new ProductSnapshot(prodBId, "SKU-PAY-B", "Cable B", new BigDecimal("50.00"), "USD", true));
+        when(inventoryClient.reserveStock(eq(prodAId), eq(whId), eq(1), anyString(), anyString(), anyInt()))
+                .thenReturn(new InventoryReservationSnapshot(resA1, "kp1", "ORD", prodAId, whId, 1, "RESERVED", Instant.now().plusSeconds(600)));
+        when(inventoryClient.reserveStock(eq(prodBId), eq(whId), eq(2), anyString(), anyString(), anyInt()))
+                .thenReturn(new InventoryReservationSnapshot(resB1, "kp2", "ORD", prodBId, whId, 2, "RESERVED", Instant.now().plusSeconds(600)));
+
+        MvcResult createdRes = mockMvc.perform(post("/api/v1/orders")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + opsJwt)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "customerId": "%s",
+                                  "warehouseId": "%s",
+                                  "idempotencyKey": "ord-pay-partial-1",
+                                  "items": [
+                                    {"productId": "%s", "quantity": 1},
+                                    {"productId": "%s", "quantity": 2}
+                                  ]
+                                }
+                                """.formatted(customerId, whId, prodAId, prodBId)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.status").value("AWAITING_PAYMENT"))
+                .andReturn();
+        UUID orderId = UUID.fromString(readData(createdRes).path("id").asText());
+        BigDecimal total = new BigDecimal(readData(createdRes).path("totalAmount").asText());
+
+        // External/ADMIN user JWT is forbidden on internal payment coordination endpoints
+        mockMvc.perform(get("/api/v1/orders/internal/" + orderId + "/payment-context")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminJwt))
+                .andExpect(status().isForbidden());
+
+        UUID paymentId = UUID.randomUUID();
+        mockMvc.perform(post("/api/v1/orders/internal/" + orderId + "/payment-lock")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + svcPayToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"paymentId\":\"" + paymentId + "\",\"paymentStatus\":\"PENDING\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("PAYMENT_PENDING"));
+
+        // Concurrent cancel MUST be rejected with 409 CONFLICT while order is locked in PAYMENT_PENDING
+        mockMvc.perform(post("/api/v1/orders/" + orderId + "/cancel")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + opsJwt)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"Race cancel attempt\"}"))
+                .andExpect(status().isConflict());
+
+        // Partial confirmation failure: Item 1 confirms cleanly, Item 2 fails as expired -> Item 1 reversed automatically!
+        when(inventoryClient.confirmReservation(eq(resA1), anyString()))
+                .thenReturn(new InventoryReservationSnapshot(resA1, "kp1", "ORD", prodAId, whId, 1, "CONFIRMED", Instant.now().plusSeconds(600)));
+        when(inventoryClient.confirmReservation(eq(resB1), anyString()))
+                .thenThrow(new InventoryClientException(FailureCategory.TERMINAL_CONFLICT, ErrorCode.CONFLICT, 409, "Reservation has already expired"));
+        when(inventoryClient.reverseConfirmation(eq(resA1), anyString()))
+                .thenReturn(new InventoryReservationSnapshot(resA1, "kp1", "ORD", prodAId, whId, 1, "REVERSED", Instant.now().plusSeconds(600)));
+
+        mockMvc.perform(post("/api/v1/orders/internal/" + orderId + "/payment-captured-confirm")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + svcPayToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "paymentId": "%s",
+                                  "capturedAmount": %s,
+                                  "currency": "USD",
+                                  "providerTransactionRef": "SIM-CAP-PARTIAL"
+                                }
+                                """.formatted(paymentId, total)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.outcome").value("COMPENSATION_REQUIRED"))
+                .andExpect(jsonPath("$.data.expiredDuringConfirmation").value(true));
+
+        verify(inventoryClient).reverseConfirmation(eq(resA1), anyString());
+        OrderDetailResponse compOrder = orchestrationService.getOrder(orderId);
+        assertThat(compOrder.status()).isEqualTo(OrderStatus.COMPENSATION_REQUIRED);
+        assertThat(compOrder.items().get(0).reservationStatus().name()).isEqualTo("REVERSED");
+        assertThat(compOrder.items().get(1).reservationStatus().name()).isEqualTo("EXPIRED");
+
+        mockMvc.perform(post("/api/v1/orders/internal/" + orderId + "/payment-compensated")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + svcPayToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "paymentId": "%s",
+                                  "paymentStatus": "REFUNDED",
+                                  "refundedAmount": %s,
+                                  "compensationCompleted": true,
+                                  "expiredDuringConfirmation": true,
+                                  "reason": "Full refund settled"
+                                }
+                                """.formatted(paymentId, total)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("EXPIRED"))
+                .andExpect(jsonPath("$.data.paymentStatus").value("REFUNDED"));
+    }
+
+    private static String signServiceToken(String clientId, List<String> scopes) throws Exception {
+        SignedJWT signed = new SignedJWT(
+                new JWSHeader.Builder(JWSAlgorithm.RS256).type(JOSEObjectType.JWT).build(),
+                new JWTClaimsSet.Builder()
+                        .jwtID(UUID.randomUUID().toString())
+                        .issuer("https://auth.orderflow.local")
+                        .audience("orderflow-api")
+                        .subject("service:" + clientId)
+                        .issueTime(Date.from(Instant.now().minusSeconds(5)))
+                        .expirationTime(Date.from(Instant.now().plusSeconds(300)))
+                        .claim(SecurityConstants.CLAIM_TOKEN_TYPE, SecurityConstants.TOKEN_TYPE_SERVICE)
+                        .claim(SecurityConstants.CLAIM_SCOPES, scopes)
+                        .claim(SecurityConstants.CLAIM_SESSION_ID, "svc-" + UUID.randomUUID())
+                        .build()
+        );
+        signed.sign(new RSASSASigner((RSAPrivateKey) RSA_KEY_PAIR.getPrivate()));
+        return signed.serialize();
+    }
+
     private UUID createTestCustomer(String code, String email) {
         return customerRepository.saveAndFlush(new com.orderflow.order.domain.Customer(
                 code, "Test Customer " + code, email, null, "Test Co", "100 Main St", null, true

@@ -1,7 +1,6 @@
 # OrderFlow Enterprise — Phase 1 Completion & Audit Report
 
 **Scope:** Phase 1 — Project Foundation Only  
-**Repository Path:** `C:\Users\Hanna\.gemini\antigravity\scratch\orderflow-enterprise`  
 **Audit Date:** 2026-12-02  
 **Audit Status:** **ALL MANDATORY PHASE 1 CHECKS PASSED**  
 
@@ -104,5 +103,4 @@ All 6 Spring Boot applications started with `--spring.profiles.active=dev` (usin
 
 - **Technical / Infrastructure Blockers:** **None.**
 - **Workstation Resource Note:** On this `7.78 GB` RAM host running Docker Desktop + WSL2 + IDE, starting all 6 Spring Boot JVMs simultaneously benefits from staggered launch and compact JVM flags (`-Xms48m -Xmx160m -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -Xss256k`).
-- **IDE Workspace Note:** Antigravity metadata still reports no active workspace set until `C:\Users\Hanna\.gemini\antigravity\scratch\orderflow-enterprise` is opened as the workspace folder.
 - **Phase 2 Readiness:** **READY FOR PHASE 2** (awaiting explicit user approval before starting Phase 2).

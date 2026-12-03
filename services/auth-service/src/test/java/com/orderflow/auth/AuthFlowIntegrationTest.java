@@ -52,6 +52,8 @@ class AuthFlowIntegrationTest {
     static void serviceClientProps(DynamicPropertyRegistry registry) {
         registry.add("orderflow.auth.service-client.client-id", () -> "order-service");
         registry.add("orderflow.auth.service-client.client-secret", () -> "test-service-secret-2026");
+        registry.add("orderflow.auth.payment-service-client.client-id", () -> "payment-service");
+        registry.add("orderflow.auth.payment-service-client.client-secret", () -> "test-payment-service-secret-2026");
     }
 
     @Autowired
@@ -366,6 +368,16 @@ class AuthFlowIntegrationTest {
         mockMvc.perform(get("/api/v1/auth/admin/users")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + serviceJwt))
                 .andExpect(status().isForbidden());
+
+        // Payment service client receives PAYMENT_ORCHESTRATION scope only
+        MvcResult paymentIssued = mockMvc.perform(post("/api/v1/auth/internal/service-token")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"clientId\":\"payment-service\",\"clientSecret\":\"test-payment-service-secret-2026\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.scopes[0]").value("PAYMENT_ORCHESTRATION"))
+                .andReturn();
+
+        assertThat(readDataField(paymentIssued, "accessToken")).isNotBlank();
     }
 
     private String readDataField(MvcResult result, String fieldName) throws Exception {

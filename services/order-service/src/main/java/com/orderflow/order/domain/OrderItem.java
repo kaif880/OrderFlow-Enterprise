@@ -170,6 +170,20 @@ public class OrderItem {
         this.reservationStatus = OrderItemReservationStatus.EXPIRED;
     }
 
+    public void markConfirmed() {
+        this.reservationStatus = OrderItemReservationStatus.CONFIRMED;
+        this.failureReason = null;
+    }
+
+    public void markReversed(String reason) {
+        this.reservationStatus = OrderItemReservationStatus.REVERSED;
+        this.failureReason = reason;
+    }
+
+    public void markConfirmationFailure(String reason) {
+        this.failureReason = reason;
+    }
+
     public UUID getId() { return id; }
     public Order getOrder() { return order; }
     public int getLineNumber() { return lineNumber; }
