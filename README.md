@@ -2,7 +2,7 @@
 
 OrderFlow Enterprise is a production-oriented distributed microservices platform built with **Java 21**, **Spring Boot 3.4**, **Spring Cloud Gateway**, **PostgreSQL**, **Redis**, **RabbitMQ**, and a **React + TypeScript + Tailwind CSS** operational console.
 
-> **Current Stage:** Phase 3 — Multi-Warehouse Inventory Microservice & Concurrent Stock Reservation Engine Complete (building on Phase 1 Foundation and Phase 2 Security). `inventory-service` provides full catalog/category management, multi-warehouse stock tracking, capacity-validated receiving, adjustments, deadlock-safe warehouse transfers, pessimistic-locked idempotent stock reservations (`RESERVED`/`CONFIRMED`/`RELEASED`/`EXPIRED`), scheduled TTL expiration, immutable movement audit ledger, versioned Redis read caching with PostgreSQL fallback, `/api/v1/inventory/**` Gateway routing, and live Operations Console workspaces without synthetic business data.
+> **Current Stage:** Phase 4 — Enterprise Order Processing Engine & Intent-Backed Inventory Orchestration Complete (building on Phase 1 Foundation, Phase 2 Security, and Phase 3 Inventory). `order-service` provides PostgreSQL-backed customer profiles, multi-item orders with `BigDecimal` server-side catalog/price validation and immutable snapshots, explicit 8-state order lifecycle enforcement (`CREATED` through `AWAITING_PAYMENT`, `INVENTORY_FAILED`, `CANCELLATION_PENDING`, `CANCELLED`, and `EXPIRED`), idempotent order creation, pre-persisted `order_operation_intents` for crash/restart-safe stock reservation, compensating release on partial failure or cancellation, lost-response recovery (`/reservations/by-key/{idempotencyKey}`), scheduled & manual reconciliation, least-privilege internal `SERVICE` JWT authentication (`SCOPE_INVENTORY_ORCHESTRATION`), `/api/v1/orders/**` Gateway routing, and Operations Console `/orders/**` workspaces without payment capture or RabbitMQ Sagas yet.
 
 ## Architecture Overview
 
@@ -61,9 +61,13 @@ orderflow-enterprise/
 │   ├── INVENTORY_API.md
 │   ├── INVENTORY_ARCHITECTURE.md
 │   ├── LOCAL_SETUP.md
+│   ├── ORDER_API.md
+│   ├── ORDER_ARCHITECTURE.md
+│   ├── ORDER_STATE_MACHINE.md
 │   ├── PHASE_01_REPORT.md
 │   ├── PHASE_02_REPORT.md
 │   ├── PHASE_03_REPORT.md
+│   ├── PHASE_04_REPORT.md
 │   ├── RBAC_MATRIX.md
 │   ├── ROADMAP.md
 │   ├── SECURITY_ARCHITECTURE.md
@@ -120,6 +124,9 @@ npm run build
 ## Documentation Index
 
 - [Architecture Specification](docs/ARCHITECTURE.md)
+- [Order Processing Architecture (Phase 4)](docs/ORDER_ARCHITECTURE.md)
+- [Order State Machine & Orchestration Flows](docs/ORDER_STATE_MACHINE.md)
+- [Order & Customer REST API Reference](docs/ORDER_API.md)
 - [Inventory Architecture (Phase 3)](docs/INVENTORY_ARCHITECTURE.md)
 - [Concurrent Stock Reservation Flow](docs/STOCK_RESERVATION_FLOW.md)
 - [Inventory REST API Reference](docs/INVENTORY_API.md)
@@ -132,3 +139,4 @@ npm run build
 - [Phase 1 Verification Report](docs/PHASE_01_REPORT.md)
 - [Phase 2 Verification Report](docs/PHASE_02_REPORT.md)
 - [Phase 3 Verification Report](docs/PHASE_03_REPORT.md)
+- [Phase 4 Verification Report](docs/PHASE_04_REPORT.md)

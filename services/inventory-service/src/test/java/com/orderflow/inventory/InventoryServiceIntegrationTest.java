@@ -381,6 +381,100 @@ class InventoryServiceIntegrationTest {
                 .andExpect(jsonPath("$.data.content[0].actorEmail").value("inv.mgr@orderflow.local"));
     }
 
+    @Test
+    void serviceScopePermitsLeastPrivilegeReservationOrchestrationAndBlocksStockMutations() throws Exception {
+        ProductCategory category = categoryRepository.saveAndFlush(
+                new ProductCategory("SVC-CAT", "Service Scope Category", null, true));
+        Product product = productRepository.saveAndFlush(new Product(
+                "SKU-SVC-100", "Service Token Scope Item", null, category,
+                new BigDecimal("199.00"), "USD", 5, true
+        ));
+        Warehouse wh = warehouseRepository.saveAndFlush(new Warehouse(
+                "WH-SVC", "Service Scope Hub", "US-EAST", "Newark", "USA", null, WarehouseStatus.ACTIVE, 500
+        ));
+
+        mockMvc.perform(post("/api/v1/inventory/stock/receive")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + inventoryManagerJwt)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"productId\":\"" + product.getId() + "\",\"warehouseId\":\"" + wh.getId() + "\",\"quantity\":25,\"reason\":\"Seed\"}"))
+                .andExpect(status().isOk());
+
+        String serviceToken = signServiceToken("order-service", List.of(SecurityConstants.SCOPE_INVENTORY_ORCHESTRATION));
+
+        // Least privilege: forbidden on admin/inventory mutations & reservation confirm
+        mockMvc.perform(post("/api/v1/inventory/stock/receive")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + serviceToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"productId\":\"" + product.getId() + "\",\"warehouseId\":\"" + wh.getId() + "\",\"quantity\":5,\"reason\":\"Blocked\"}"))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/api/v1/inventory/products/" + product.getId())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + serviceToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.sku").value("SKU-SVC-100"));
+
+        mockMvc.perform(get("/api/v1/inventory/warehouses/" + wh.getId())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + serviceToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.code").value("WH-SVC"));
+
+        MvcResult resRes = mockMvc.perform(post("/api/v1/inventory/reservations")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + serviceToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "productId":"%s",
+                                  "warehouseId":"%s",
+                                  "quantity":5,
+                                  "idempotencyKey":"svc-key-001",
+                                  "orderReference":"ORD-SVC-1",
+                                  "ttlMinutes":15
+                                }
+                                """.formatted(product.getId(), wh.getId())))
+                .andExpect(status().isCreated())
+                .andReturn();
+        UUID resId = UUID.fromString(readData(resRes).path("id").asText());
+
+        // Reconciliation by-key lookup works cleanly
+        mockMvc.perform(get("/api/v1/inventory/reservations/by-key/svc-key-001")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + serviceToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.id").value(resId.toString()))
+                .andExpect(jsonPath("$.data.status").value("RESERVED"));
+
+        // Service scope cannot confirm reservations in Phase 4
+        mockMvc.perform(post("/api/v1/inventory/reservations/" + resId + "/confirm")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + serviceToken))
+                .andExpect(status().isForbidden());
+
+        // Service scope CAN release for compensation/cancellation
+        mockMvc.perform(post("/api/v1/inventory/reservations/" + resId + "/release")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + serviceToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"Order cancelled\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("RELEASED"));
+    }
+
+    private static String signServiceToken(String clientId, List<String> scopes) throws Exception {
+        SignedJWT signed = new SignedJWT(
+                new JWSHeader.Builder(JWSAlgorithm.RS256).type(JOSEObjectType.JWT).build(),
+                new JWTClaimsSet.Builder()
+                        .jwtID(UUID.randomUUID().toString())
+                        .issuer("https://auth.orderflow.local")
+                        .audience("orderflow-api")
+                        .subject("service:" + clientId)
+                        .issueTime(Date.from(Instant.now().minusSeconds(5)))
+                        .expirationTime(Date.from(Instant.now().plusSeconds(300)))
+                        .claim(SecurityConstants.CLAIM_TOKEN_TYPE, SecurityConstants.TOKEN_TYPE_SERVICE)
+                        .claim(SecurityConstants.CLAIM_SCOPES, scopes)
+                        .claim(SecurityConstants.CLAIM_SESSION_ID, "svc-" + UUID.randomUUID())
+                        .build()
+        );
+        signed.sign(new RSASSASigner((RSAPrivateKey) RSA_KEY_PAIR.getPrivate()));
+        return signed.serialize();
+    }
+
     private JsonNode readData(MvcResult result) throws Exception {
         return objectMapper.readTree(result.getResponse().getContentAsString()).path("data");
     }

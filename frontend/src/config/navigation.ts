@@ -29,13 +29,13 @@ export const NAV_ITEMS: NavItemConfig[] = [
     label: 'Orders',
     path: '/orders',
     section: 'Operations',
-    plannedPhase: 'Phase 3',
+    plannedPhase: 'Phase 4 (Active)',
     ownerService: 'order-service (:8082)',
-    description: 'Distributed order lifecycle management, Saga state tracking, and idempotent order submission.',
+    description: 'Enterprise order processing, multi-warehouse allocation, state timeline, and failure recovery.',
     plannedCapabilities: [
-      'Order creation with idempotency keys and correlation IDs',
-      'State transitions: PENDING, RESERVED, PAID, CONFIRMED, CANCELLED, COMPENSATING',
-      'Order timeline inspection and manual cancellation triggers',
+      'Server-validated multi-item order creation with idempotency keys',
+      'Explicit order state machine with compensating release and cancellation',
+      'Order timeline, operation intents, and restart-safe recovery visibility',
     ],
   },
   {

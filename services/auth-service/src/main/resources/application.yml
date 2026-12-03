@@ -74,3 +74,7 @@ orderflow:
       email: ${ORDERFLOW_BOOTSTRAP_ADMIN_EMAIL:}
       password: ${ORDERFLOW_BOOTSTRAP_ADMIN_PASSWORD:}
       full-name: ${ORDERFLOW_BOOTSTRAP_ADMIN_NAME:Platform Administrator}
+    service-client:
+      client-id: ${ORDERFLOW_SERVICE_CLIENT_ID:order-service}
+      client-secret: ${ORDERFLOW_SERVICE_CLIENT_SECRET:}
+      token-ttl-seconds: ${ORDERFLOW_SERVICE_TOKEN_TTL_SECONDS:300}

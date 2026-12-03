@@ -62,7 +62,7 @@ public class WarehouseController {
     }
 
     @GetMapping("/{warehouseId}")
-    @PreAuthorize("hasAnyRole('ADMIN', 'INVENTORY_MANAGER', 'OPERATIONS_MANAGER', 'FINANCE_MANAGER', 'VIEWER')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'INVENTORY_MANAGER', 'OPERATIONS_MANAGER', 'FINANCE_MANAGER', 'VIEWER') or hasAuthority('SCOPE_INVENTORY_ORCHESTRATION')")
     @Operation(summary = "Get warehouse details")
     public ApiResponse<WarehouseResponse> getWarehouse(
             @PathVariable UUID warehouseId,

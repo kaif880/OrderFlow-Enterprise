@@ -34,14 +34,38 @@ orderflow:
     id: order-service
     display-name: Order Service
     version: 0.1.0-SNAPSHOT
-    phase: Phase 2 - Authentication and Security
-    description: Distributed order lifecycle, Saga orchestration, and outbox processing service
+    phase: Phase 4 - Enterprise Order Processing
+    description: Distributed order lifecycle, server-side catalog validation, and intent-based inventory orchestration service
     infrastructure-mode: CONFIGURED_ENV
     capabilities:
       - health-and-actuator
       - openapi-spec
       - correlation-tracing
       - rs256-jwt-resource-server
+      - customer-management
+      - multi-item-order-orchestration
+      - intent-recovery-reconciliation
+  order:
+    tax-rate: ${ORDERFLOW_ORDER_TAX_RATE:0.00}
+    shipping-fee: ${ORDERFLOW_ORDER_SHIPPING_FEE:0.00}
+    reservation-ttl-minutes: ${ORDERFLOW_ORDER_RESERVATION_TTL_MINUTES:15}
+    reconciliation-enabled: ${ORDERFLOW_ORDER_RECONCILIATION_ENABLED:true}
+    reconciliation-interval-ms: ${ORDERFLOW_ORDER_RECONCILIATION_INTERVAL_MS:30000}
+    inventory:
+      base-url: http://${ORDERFLOW_INVENTORY_HOST:localhost}:${ORDERFLOW_INVENTORY_PORT:8083}
+      connect-timeout-ms: ${ORDERFLOW_ORDER_INVENTORY_CONNECT_TIMEOUT_MS:2000}
+      read-timeout-ms: ${ORDERFLOW_ORDER_INVENTORY_READ_TIMEOUT_MS:4000}
+      sync-max-attempts: ${ORDERFLOW_ORDER_SYNC_MAX_ATTEMPTS:3}
+      sync-retry-delay-ms: ${ORDERFLOW_ORDER_SYNC_RETRY_DELAY_MS:150}
+      intent-max-attempts: ${ORDERFLOW_ORDER_INTENT_MAX_ATTEMPTS:6}
+      intent-retry-backoff-seconds: ${ORDERFLOW_ORDER_INTENT_RETRY_BACKOFF_SECONDS:10}
+    service-auth:
+      auth-base-url: http://${ORDERFLOW_AUTH_HOST:localhost}:${ORDERFLOW_AUTH_PORT:8081}
+      client-id: ${ORDERFLOW_SERVICE_CLIENT_ID:order-service}
+      client-secret: ${ORDERFLOW_SERVICE_CLIENT_SECRET:}
+      connect-timeout-ms: 2000
+      read-timeout-ms: 3000
+      early-refresh-seconds: 30
   security:
     jwt:
       enabled: true

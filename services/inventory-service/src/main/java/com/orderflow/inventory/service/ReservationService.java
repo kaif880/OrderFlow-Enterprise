@@ -285,6 +285,17 @@ public class ReservationService implements InventoryReservationPort {
         return InventoryMappers.toReservation(reservation);
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public ReservationResponse getReservationByIdempotencyKey(String idempotencyKey) {
+        if (idempotencyKey == null || idempotencyKey.isBlank()) {
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR, "Idempotency key must not be blank");
+        }
+        StockReservation reservation = reservationRepository.findByIdempotencyKey(idempotencyKey.trim())
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "Reservation not found for idempotency key"));
+        return InventoryMappers.toReservation(reservation);
+    }
+
     @Transactional(readOnly = true)
     public PageResponse<ReservationResponse> listReservations(
             ReservationStatus status,

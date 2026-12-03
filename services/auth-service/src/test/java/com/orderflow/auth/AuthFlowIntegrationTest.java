@@ -23,6 +23,8 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
@@ -45,6 +47,12 @@ class AuthFlowIntegrationTest {
 
     private static final String ADMIN_EMAIL = "admin.test@orderflow.local";
     private static final String ADMIN_PASSWORD = "Admin#Password2026!";
+
+    @DynamicPropertySource
+    static void serviceClientProps(DynamicPropertyRegistry registry) {
+        registry.add("orderflow.auth.service-client.client-id", () -> "order-service");
+        registry.add("orderflow.auth.service-client.client-secret", () -> "test-service-secret-2026");
+    }
 
     @Autowired
     private MockMvc mockMvc;
@@ -333,6 +341,31 @@ class AuthFlowIntegrationTest {
 
         assertThat(auditEventRepository.findAll()).extracting(SecurityAuditEvent::getEventType)
                 .contains("RATE_LIMIT_EXCEEDED");
+    }
+
+    @Test
+    void serviceTokenEndpointRequiresValidClientCredentialsAndIssuesScopedJwt() throws Exception {
+        mockMvc.perform(post("/api/v1/auth/internal/service-token")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"clientId\":\"order-service\",\"clientSecret\":\"wrong-secret\"}"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error.code").value("UNAUTHORIZED"));
+
+        MvcResult issued = mockMvc.perform(post("/api/v1/auth/internal/service-token")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"clientId\":\"order-service\",\"clientSecret\":\"test-service-secret-2026\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.scopes[0]").value("INVENTORY_ORCHESTRATION"))
+                .andReturn();
+
+        String serviceJwt = readDataField(issued, "accessToken");
+        assertThat(serviceJwt).isNotBlank();
+
+        // Scoped service token cannot invoke admin user management endpoints (least privilege)
+        mockMvc.perform(get("/api/v1/auth/admin/users")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + serviceJwt))
+                .andExpect(status().isForbidden());
     }
 
     private String readDataField(MvcResult result, String fieldName) throws Exception {

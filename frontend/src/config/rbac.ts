@@ -16,6 +16,7 @@ export const MODULE_ALLOWED_ROLES: Record<string, RoleName[]> = {
 
 export const INVENTORY_MUTATION_ROLES: RoleName[] = ['ADMIN', 'INVENTORY_MANAGER'];
 export const RESERVATION_MUTATION_ROLES: RoleName[] = ['ADMIN', 'INVENTORY_MANAGER', 'OPERATIONS_MANAGER'];
+export const ORDER_MUTATION_ROLES: RoleName[] = ['ADMIN', 'OPERATIONS_MANAGER'];
 
 export function hasAllowedRole(userRoles: string[] | undefined, allowedRoles?: RoleName[]): boolean {
   if (!allowedRoles || allowedRoles.length === 0) {
@@ -33,4 +34,8 @@ export function canMutateInventory(userRoles: string[] | undefined): boolean {
 
 export function canMutateReservations(userRoles: string[] | undefined): boolean {
   return hasAllowedRole(userRoles, RESERVATION_MUTATION_ROLES);
+}
+
+export function canMutateOrders(userRoles: string[] | undefined): boolean {
+  return hasAllowedRole(userRoles, ORDER_MUTATION_ROLES);
 }

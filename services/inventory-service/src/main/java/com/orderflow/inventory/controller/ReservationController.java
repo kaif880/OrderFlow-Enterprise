@@ -63,7 +63,7 @@ public class ReservationController {
     }
 
     @GetMapping("/{reservationId}")
-    @PreAuthorize("hasAnyRole('ADMIN', 'INVENTORY_MANAGER', 'OPERATIONS_MANAGER', 'FINANCE_MANAGER', 'VIEWER')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'INVENTORY_MANAGER', 'OPERATIONS_MANAGER', 'FINANCE_MANAGER', 'VIEWER') or hasAuthority('SCOPE_INVENTORY_ORCHESTRATION')")
     @Operation(summary = "Get stock reservation details")
     public ApiResponse<ReservationResponse> getReservation(
             @PathVariable UUID reservationId,
@@ -72,8 +72,18 @@ public class ReservationController {
         return responseFactory.ok(reservationService.getReservation(reservationId), request);
     }
 
+    @GetMapping("/by-key/{idempotencyKey}")
+    @PreAuthorize("hasAnyRole('ADMIN', 'INVENTORY_MANAGER', 'OPERATIONS_MANAGER', 'FINANCE_MANAGER', 'VIEWER') or hasAuthority('SCOPE_INVENTORY_ORCHESTRATION')")
+    @Operation(summary = "Look up a stock reservation by idempotency key for reconciliation")
+    public ApiResponse<ReservationResponse> getReservationByKey(
+            @PathVariable String idempotencyKey,
+            HttpServletRequest request
+    ) {
+        return responseFactory.ok(reservationService.getReservationByIdempotencyKey(idempotencyKey), request);
+    }
+
     @PostMapping
-    @PreAuthorize("hasAnyRole('ADMIN', 'INVENTORY_MANAGER', 'OPERATIONS_MANAGER')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'INVENTORY_MANAGER', 'OPERATIONS_MANAGER') or hasAuthority('SCOPE_INVENTORY_ORCHESTRATION')")
     @Operation(summary = "Idempotently reserve stock for an explicit warehouse with row-level locking")
     public ResponseEntity<ApiResponse<ReservationResponse>> reserve(
             @AuthenticationPrincipal Jwt jwt,
@@ -101,7 +111,7 @@ public class ReservationController {
     }
 
     @PostMapping("/{reservationId}/release")
-    @PreAuthorize("hasAnyRole('ADMIN', 'INVENTORY_MANAGER', 'OPERATIONS_MANAGER')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'INVENTORY_MANAGER', 'OPERATIONS_MANAGER') or hasAuthority('SCOPE_INVENTORY_ORCHESTRATION')")
     @Operation(summary = "Release a RESERVED reservation back into available warehouse stock")
     public ApiResponse<ReservationResponse> release(
             @AuthenticationPrincipal Jwt jwt,

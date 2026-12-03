@@ -9,6 +9,7 @@ import { AuditLogsPage } from './pages/AuditLogsPage';
 import { DomainModulePage } from './pages/DomainModulePage';
 import { InventoryWorkspacePage } from './pages/inventory/InventoryWorkspacePage';
 import { LoginPage } from './pages/LoginPage';
+import { OrdersWorkspacePage } from './pages/orders/OrdersWorkspacePage';
 import { OverviewPage } from './pages/OverviewPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { UnauthorizedPage } from './pages/UnauthorizedPage';
@@ -80,6 +81,7 @@ function AuthenticatedDashboardRoutes() {
   const placeholderModules = NAV_ITEMS.filter(
     (item) =>
       item.id !== 'overview' &&
+      item.id !== 'orders' &&
       item.id !== 'inventory' &&
       item.id !== 'warehouses' &&
       item.id !== 'settings' &&
@@ -121,6 +123,14 @@ function AuthenticatedDashboardRoutes() {
                     }
                   />
                 ))}
+                <Route
+                  path="/orders/*"
+                  element={
+                    <ProtectedRoute allowedRoles={MODULE_ALLOWED_ROLES.orders}>
+                      <OrdersWorkspacePage />
+                    </ProtectedRoute>
+                  }
+                />
                 <Route
                   path="/inventory/*"
                   element={

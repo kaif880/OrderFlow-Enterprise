@@ -19,6 +19,10 @@ spring:
 orderflow:
   service:
     infrastructure-mode: TEST_H2_IN_MEMORY
+  order:
+    reconciliation-enabled: false
+    inventory:
+      sync-retry-delay-ms: 10
   security:
     jwt:
       allow-ephemeral-test-key: true

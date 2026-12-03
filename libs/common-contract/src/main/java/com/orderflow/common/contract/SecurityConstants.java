@@ -8,9 +8,14 @@ import java.util.List;
 public final class SecurityConstants {
 
     public static final String CLAIM_ROLES = "roles";
+    public static final String CLAIM_SCOPES = "scopes";
+    public static final String CLAIM_TOKEN_TYPE = "token_type";
     public static final String CLAIM_EMAIL = "email";
     public static final String CLAIM_FULL_NAME = "fullName";
     public static final String CLAIM_SESSION_ID = "sid";
+
+    public static final String TOKEN_TYPE_SERVICE = "SERVICE";
+    public static final String SCOPE_INVENTORY_ORCHESTRATION = "INVENTORY_ORCHESTRATION";
 
     public static final String REFRESH_COOKIE_NAME = "orderflow_refresh_token";
     public static final String CSRF_COOKIE_NAME = "XSRF-TOKEN";

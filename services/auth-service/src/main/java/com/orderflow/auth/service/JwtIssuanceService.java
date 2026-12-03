@@ -63,4 +63,30 @@ public class JwtIssuanceService {
 
         return keyProvider.getJwtEncoder().encode(JwtEncoderParameters.from(header, claims)).getTokenValue();
     }
+
+    public String issueServiceToken(String clientId, List<String> scopes, long ttlSeconds, Instant now) {
+        long boundedTtl = Math.max(60, Math.min(ttlSeconds, 900));
+        Instant expiresAt = now.plusSeconds(boundedTtl);
+        JwsHeader header = JwsHeader.with(SignatureAlgorithm.RS256)
+                .keyId(authProperties.getKeyId())
+                .build();
+
+        String serviceSessionId = "svc:" + clientId + ":" + UUID.randomUUID();
+        JwtClaimsSet claims = JwtClaimsSet.builder()
+                .id(UUID.randomUUID().toString())
+                .issuer(jwtProperties.getIssuer())
+                .audience(List.of(jwtProperties.getAudience()))
+                .subject("service:" + clientId)
+                .issuedAt(now)
+                .notBefore(now.minusSeconds(5))
+                .expiresAt(expiresAt)
+                .claim(SecurityConstants.CLAIM_TOKEN_TYPE, SecurityConstants.TOKEN_TYPE_SERVICE)
+                .claim(SecurityConstants.CLAIM_EMAIL, clientId + "@internal.orderflow.local")
+                .claim(SecurityConstants.CLAIM_FULL_NAME, "Service Principal (" + clientId + ")")
+                .claim(SecurityConstants.CLAIM_SCOPES, List.copyOf(scopes))
+                .claim(SecurityConstants.CLAIM_SESSION_ID, serviceSessionId)
+                .build();
+
+        return keyProvider.getJwtEncoder().encode(JwtEncoderParameters.from(header, claims)).getTokenValue();
+    }
 }

@@ -98,7 +98,7 @@ public class CatalogController {
     }
 
     @GetMapping("/products/{productId}")
-    @PreAuthorize("hasAnyRole('ADMIN', 'INVENTORY_MANAGER', 'OPERATIONS_MANAGER', 'FINANCE_MANAGER', 'VIEWER')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'INVENTORY_MANAGER', 'OPERATIONS_MANAGER', 'FINANCE_MANAGER', 'VIEWER') or hasAuthority('SCOPE_INVENTORY_ORCHESTRATION')")
     @Operation(summary = "Get product details by ID")
     public ApiResponse<ProductResponse> getProduct(
             @PathVariable UUID productId,

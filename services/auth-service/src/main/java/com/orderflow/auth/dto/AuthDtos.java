@@ -87,4 +87,18 @@ public final class AuthDtos {
             String csrfToken
     ) {
     }
+
+    public record ServiceTokenRequest(
+            @NotBlank String clientId,
+            @NotBlank String clientSecret
+    ) {
+    }
+
+    public record ServiceTokenResponse(
+            String tokenType,
+            String accessToken,
+            long expiresInSeconds,
+            List<String> scopes
+    ) {
+    }
 }

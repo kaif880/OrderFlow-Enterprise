@@ -14,14 +14,19 @@ import org.springframework.security.oauth2.jwt.JwtTimestampValidator;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
+import java.util.regex.Pattern;
 
 /**
  * Shared strict JWT claim validators and RBAC authority converter for OrderFlow services.
  */
 public final class OrderFlowJwtValidators {
+
+    private static final Pattern VALID_SCOPE_PATTERN = Pattern.compile("^[A-Z0-9_]{3,64}$");
 
     private OrderFlowJwtValidators() {
     }
@@ -46,9 +51,12 @@ public final class OrderFlowJwtValidators {
                         new OAuth2Error("invalid_token", "Token missing mandatory security claims", null));
             }
             List<String> roles = jwt.getClaimAsStringList(SecurityConstants.CLAIM_ROLES);
-            if (roles == null || roles.isEmpty()) {
+            List<String> scopes = jwt.getClaimAsStringList(SecurityConstants.CLAIM_SCOPES);
+            boolean hasRoles = roles != null && !roles.isEmpty();
+            boolean hasScopes = scopes != null && !scopes.isEmpty();
+            if (!hasRoles && !hasScopes) {
                 return OAuth2TokenValidatorResult.failure(
-                        new OAuth2Error("invalid_token", "Token contains no granted roles", null));
+                        new OAuth2Error("invalid_token", "Token contains no granted roles or scopes", null));
             }
             return OAuth2TokenValidatorResult.success();
         };
@@ -71,15 +79,24 @@ public final class OrderFlowJwtValidators {
     }
 
     public static Collection<GrantedAuthority> extractAuthorities(Jwt jwt) {
+        List<GrantedAuthority> authorities = new ArrayList<>();
         List<String> roles = jwt.getClaimAsStringList(SecurityConstants.CLAIM_ROLES);
-        if (roles == null) {
-            return List.of();
+        if (roles != null) {
+            roles.stream()
+                    .map(r -> SecurityRole.fromString(r).map(SecurityRole::authority).orElse(null))
+                    .filter(Objects::nonNull)
+                    .map(SimpleGrantedAuthority::new)
+                    .forEach(authorities::add);
         }
-        return roles.stream()
-                .map(r -> SecurityRole.fromString(r).map(SecurityRole::authority).orElse(null))
-                .filter(Objects::nonNull)
-                .map(SimpleGrantedAuthority::new)
-                .map(GrantedAuthority.class::cast)
-                .toList();
+        List<String> scopes = jwt.getClaimAsStringList(SecurityConstants.CLAIM_SCOPES);
+        if (scopes != null) {
+            scopes.stream()
+                    .filter(Objects::nonNull)
+                    .map(s -> s.trim().toUpperCase(Locale.ROOT))
+                    .filter(s -> VALID_SCOPE_PATTERN.matcher(s).matches())
+                    .map(s -> new SimpleGrantedAuthority("SCOPE_" + s))
+                    .forEach(authorities::add);
+        }
+        return List.copyOf(authorities);
     }
 }

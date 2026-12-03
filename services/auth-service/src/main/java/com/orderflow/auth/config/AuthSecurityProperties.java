@@ -17,6 +17,7 @@ public class AuthSecurityProperties {
     private String cookieSameSite = "Lax";
     private RateLimitProperties rateLimit = new RateLimitProperties();
     private BootstrapAdminProperties bootstrapAdmin = new BootstrapAdminProperties();
+    private ServiceClientProperties serviceClient = new ServiceClientProperties();
 
     public String getPrivateKeyPem() { return privateKeyPem; }
     public void setPrivateKeyPem(String privateKeyPem) { this.privateKeyPem = privateKeyPem; }
@@ -36,6 +37,8 @@ public class AuthSecurityProperties {
     public void setRateLimit(RateLimitProperties rateLimit) { this.rateLimit = rateLimit; }
     public BootstrapAdminProperties getBootstrapAdmin() { return bootstrapAdmin; }
     public void setBootstrapAdmin(BootstrapAdminProperties bootstrapAdmin) { this.bootstrapAdmin = bootstrapAdmin; }
+    public ServiceClientProperties getServiceClient() { return serviceClient; }
+    public void setServiceClient(ServiceClientProperties serviceClient) { this.serviceClient = serviceClient; }
 
     public enum RedisFailureMode {
         FALLBACK_LOCAL,
@@ -69,5 +72,18 @@ public class AuthSecurityProperties {
         public void setPassword(String password) { this.password = password; }
         public String getFullName() { return fullName; }
         public void setFullName(String fullName) { this.fullName = fullName; }
+    }
+
+    public static class ServiceClientProperties {
+        private String clientId = "order-service";
+        private String clientSecret = "";
+        private long tokenTtlSeconds = 300;
+
+        public String getClientId() { return clientId; }
+        public void setClientId(String clientId) { this.clientId = clientId; }
+        public String getClientSecret() { return clientSecret; }
+        public void setClientSecret(String clientSecret) { this.clientSecret = clientSecret; }
+        public long getTokenTtlSeconds() { return tokenTtlSeconds; }
+        public void setTokenTtlSeconds(long tokenTtlSeconds) { this.tokenTtlSeconds = tokenTtlSeconds; }
     }
 }

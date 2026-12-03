@@ -182,6 +182,7 @@ public class SecurityConfig {
                                 "/api/v1/auth/refresh",
                                 "/api/v1/auth/logout"
                         ).permitAll()
+                        .pathMatchers("/api/v1/auth/internal/**").denyAll()
                         .pathMatchers(
                                 "/api/v1/auth/admin/**",
                                 "/actuator/**",

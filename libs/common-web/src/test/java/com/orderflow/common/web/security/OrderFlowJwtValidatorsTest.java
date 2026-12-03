@@ -56,6 +56,23 @@ class OrderFlowJwtValidatorsTest {
 
         Jwt noRoles = jwt("https://auth.orderflow.local", List.of("orderflow-api"), Instant.now().plusSeconds(300), List.of());
         assertThat(validator.validate(noRoles).hasErrors()).isTrue();
+
+        Jwt serviceJwt = Jwt.withTokenValue("svc-token")
+                .header("alg", "RS256")
+                .jti("jti-svc-1")
+                .issuer("https://auth.orderflow.local")
+                .audience(List.of("orderflow-api"))
+                .subject("service:order-service")
+                .issuedAt(Instant.now().minusSeconds(10))
+                .expiresAt(Instant.now().plusSeconds(300))
+                .claim(SecurityConstants.CLAIM_SCOPES, List.of(SecurityConstants.SCOPE_INVENTORY_ORCHESTRATION))
+                .claim(SecurityConstants.CLAIM_SESSION_ID, "svc-sid-1")
+                .claim(SecurityConstants.CLAIM_TOKEN_TYPE, SecurityConstants.TOKEN_TYPE_SERVICE)
+                .build();
+        assertThat(validator.validate(serviceJwt).hasErrors()).isFalse();
+        assertThat(OrderFlowJwtValidators.extractAuthorities(serviceJwt))
+                .extracting(GrantedAuthority::getAuthority)
+                .containsExactly("SCOPE_INVENTORY_ORCHESTRATION");
     }
 
     @Test
