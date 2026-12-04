@@ -1,4 +1,9 @@
-import type { ApiResponse, PlatformHealthSnapshot, ServiceSystemInfo } from '../types/platform';
+import type {
+  ApiResponse,
+  PlatformHealthSnapshot,
+  PlatformResilienceSnapshot,
+  ServiceSystemInfo,
+} from '../types/platform';
 
 export class ApiClientError extends Error {
   public readonly status?: number;
@@ -140,6 +145,10 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
 
 export async function fetchPlatformHealth(signal?: AbortSignal): Promise<ApiResponse<PlatformHealthSnapshot>> {
   return apiRequest<PlatformHealthSnapshot>('/api/v1/platform/services-health', { signal });
+}
+
+export async function fetchPlatformResilience(signal?: AbortSignal): Promise<ApiResponse<PlatformResilienceSnapshot>> {
+  return apiRequest<PlatformResilienceSnapshot>('/api/v1/platform/resilience', { signal });
 }
 
 export async function fetchGatewaySystemInfo(signal?: AbortSignal): Promise<ApiResponse<ServiceSystemInfo>> {

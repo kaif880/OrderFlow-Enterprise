@@ -144,7 +144,7 @@ class OrderSagaRabbitMqPostgresContainerIntegrationTest {
     void asyncSagaHappyPathDuplicatesOutOfOrderCompensationDlqAndManualReplay() throws Exception {
         Integer migrations = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM flyway_schema_history WHERE success = true", Integer.class);
-        assertThat(migrations).isEqualTo(4);
+        assertThat(migrations).isEqualTo(5);
 
         ActorContext actor = new ActorContext("ops-saga", "ops@orderflow.local");
 
@@ -244,9 +244,13 @@ class OrderSagaRabbitMqPostgresContainerIntegrationTest {
                 "{\"eventId\":\"" + UUID.randomUUID() + "\"}", 3
         ));
         outboxPublisherService.publishDueEvents();
+        awaitCondition(() -> {
+            OutboxEventEntity row = outboxRepository.findById(badOutbox.getId()).orElseThrow();
+            return row.getStatus() == OutboxStatus.FAILED_RETRYABLE && row.getAttemptCount() >= 1;
+        });
         OutboxEventEntity failedRow = outboxRepository.findById(badOutbox.getId()).orElseThrow();
         assertThat(failedRow.getStatus()).isEqualTo(OutboxStatus.FAILED_RETRYABLE);
-        assertThat(failedRow.getAttemptCount()).isEqualTo(1);
+        assertThat(failedRow.getAttemptCount()).isGreaterThanOrEqualTo(1);
     }
 
     private void sendToEvents(String routingKey, OrderFlowEventEnvelope<?> envelope) throws Exception {

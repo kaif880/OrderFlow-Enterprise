@@ -174,7 +174,8 @@ public class SecurityConfig {
                                 "/actuator/health/liveness",
                                 "/actuator/health/readiness",
                                 "/.well-known/jwks.json",
-                                "/api/v1/auth/.well-known/jwks.json"
+                                "/api/v1/auth/.well-known/jwks.json",
+                                "/fallback/**"
                         ).permitAll()
                         .pathMatchers(
                                 HttpMethod.POST,
@@ -186,7 +187,8 @@ public class SecurityConfig {
                                 "/api/v1/auth/internal/**",
                                 "/api/v1/orders/internal/**",
                                 "/api/v1/payments/internal/**",
-                                "/api/v1/inventory/internal/**"
+                                "/api/v1/inventory/internal/**",
+                                "/api/v1/incidents/internal/**"
                         ).denyAll()
                         .pathMatchers(
                                 "/api/v1/auth/admin/**",

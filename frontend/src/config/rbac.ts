@@ -49,3 +49,7 @@ export function canMutatePayments(userRoles: string[] | undefined): boolean {
 export function canReplayEvents(userRoles: string[] | undefined): boolean {
   return hasAllowedRole(userRoles, EVENT_REPLAY_ROLES);
 }
+
+export function canRecoverIncidents(userRoles: string[] | undefined): boolean {
+  return hasAllowedRole(userRoles, EVENT_REPLAY_ROLES);
+}

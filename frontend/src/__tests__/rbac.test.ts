@@ -7,6 +7,7 @@ import {
   canMutateInventory,
   canMutateOrders,
   canMutatePayments,
+  canRecoverIncidents,
   canReplayEvents,
   canMutateReservations,
   hasAllowedRole,
@@ -72,6 +73,12 @@ void test('inventory and reservation mutation helpers enforce Phase 3 RBAC bound
   assert.equal(canReplayEvents(['OPERATIONS_MANAGER']), true);
   assert.equal(canReplayEvents(['FINANCE_MANAGER']), false);
   assert.equal(canReplayEvents(['VIEWER']), false);
+
+  assert.equal(canRecoverIncidents(['ADMIN']), true);
+  assert.equal(canRecoverIncidents(['OPERATIONS_MANAGER']), true);
+  assert.equal(canRecoverIncidents(['INVENTORY_MANAGER']), false);
+  assert.equal(canRecoverIncidents(['FINANCE_MANAGER']), false);
+  assert.equal(canRecoverIncidents(['VIEWER']), false);
 });
 
 void test('frontend never stores JWT or refresh secrets in browser web storage', () => {

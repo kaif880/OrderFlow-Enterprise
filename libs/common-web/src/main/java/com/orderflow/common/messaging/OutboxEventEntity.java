@@ -12,6 +12,7 @@ import jakarta.persistence.Version;
 
 import java.time.Instant;
 import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
 
 @Entity
 @Table(name = "outbox_events")
@@ -162,8 +163,9 @@ public class OutboxEventEntity {
             this.nextRetryAt = null;
         } else {
             this.status = OutboxStatus.FAILED_RETRYABLE;
-            long delay = Math.max(1L, backoffSeconds * (1L << Math.min(4, Math.max(0, attemptCount - 1))));
-            this.nextRetryAt = Instant.now().plusSeconds(delay);
+            long baseDelay = Math.max(1L, backoffSeconds * (1L << Math.min(4, Math.max(0, attemptCount - 1))));
+            long jitter = ThreadLocalRandom.current().nextLong(0, Math.max(1L, baseDelay / 4) + 1);
+            this.nextRetryAt = Instant.now().plusSeconds(baseDelay + jitter);
         }
     }
 

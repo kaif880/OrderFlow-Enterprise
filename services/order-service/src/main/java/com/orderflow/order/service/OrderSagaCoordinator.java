@@ -1,6 +1,8 @@
 package com.orderflow.order.service;
 
+import com.orderflow.common.contract.BusinessException;
 import com.orderflow.common.contract.CorrelationConstants;
+import com.orderflow.common.contract.ErrorCode;
 import com.orderflow.common.contract.events.EventTypes;
 import com.orderflow.common.contract.events.MessagingTopology;
 import com.orderflow.common.contract.events.OrderFlowEventEnvelope;
@@ -12,7 +14,10 @@ import com.orderflow.common.contract.events.SagaEventPayloads.NotificationEventP
 import com.orderflow.common.contract.events.SagaEventPayloads.PaymentCommandPayload;
 import com.orderflow.common.contract.events.SagaEventPayloads.PaymentEventPayload;
 import com.orderflow.common.messaging.OutboxEventRecorder;
+import com.orderflow.common.resilience.DistributedJobLock;
 import com.orderflow.order.config.OrderProperties;
+import com.orderflow.order.domain.IncidentFailureCategory;
+import com.orderflow.order.domain.IncidentSeverity;
 import com.orderflow.order.domain.OperationIntentStatus;
 import com.orderflow.order.domain.OperationIntentType;
 import com.orderflow.order.domain.Order;
@@ -42,10 +47,14 @@ import com.orderflow.order.repository.SagaStepRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -74,6 +83,9 @@ public class OrderSagaCoordinator {
     private final SagaCompensationRepository compensationRepository;
     private final ObjectProvider<OutboxEventRecorder> outboxRecorderProvider;
     private final OrderProperties orderProperties;
+    private final ObjectProvider<IncidentManagementService> incidentServiceProvider;
+    private final ObjectProvider<DistributedJobLock> jobLockProvider;
+    private final TransactionTemplate txTemplate;
 
     public OrderSagaCoordinator(
             OrderRepository orderRepository,
@@ -87,6 +99,27 @@ public class OrderSagaCoordinator {
             ObjectProvider<OutboxEventRecorder> outboxRecorderProvider,
             OrderProperties orderProperties
     ) {
+        this(orderRepository, itemRepository, orderHistoryRepository, intentRepository,
+                sagaRepository, stepRepository, sagaHistoryRepository, compensationRepository,
+                outboxRecorderProvider, orderProperties, null, null, null);
+    }
+
+    @Autowired
+    public OrderSagaCoordinator(
+            OrderRepository orderRepository,
+            OrderItemRepository itemRepository,
+            OrderStatusHistoryRepository orderHistoryRepository,
+            OrderOperationIntentRepository intentRepository,
+            SagaInstanceRepository sagaRepository,
+            SagaStepRepository stepRepository,
+            SagaHistoryRepository sagaHistoryRepository,
+            SagaCompensationRepository compensationRepository,
+            ObjectProvider<OutboxEventRecorder> outboxRecorderProvider,
+            OrderProperties orderProperties,
+            ObjectProvider<IncidentManagementService> incidentServiceProvider,
+            ObjectProvider<DistributedJobLock> jobLockProvider,
+            ObjectProvider<PlatformTransactionManager> txManagerProvider
+    ) {
         this.orderRepository = orderRepository;
         this.itemRepository = itemRepository;
         this.orderHistoryRepository = orderHistoryRepository;
@@ -97,11 +130,15 @@ public class OrderSagaCoordinator {
         this.compensationRepository = compensationRepository;
         this.outboxRecorderProvider = outboxRecorderProvider;
         this.orderProperties = orderProperties;
+        this.incidentServiceProvider = incidentServiceProvider;
+        this.jobLockProvider = jobLockProvider;
+        PlatformTransactionManager txMgr = txManagerProvider != null ? txManagerProvider.getIfAvailable() : null;
+        this.txTemplate = txMgr != null ? new TransactionTemplate(txMgr) : null;
     }
 
     @Transactional
     public UUID initiateReserveInventorySaga(UUID orderId, ActorContext actor, String correlationId) {
-        Order order = orderRepository.findById(orderId).orElseThrow();
+        Order order = orderRepository.findByIdForUpdate(orderId).orElseThrow();
         String corr = safeCorrelation(correlationId, order.getCorrelationId());
         SagaInstance saga = sagaRepository.findTopByOrderIdOrderByStartedAtDesc(orderId)
                 .orElseGet(() -> sagaRepository.save(SagaInstance.start(
@@ -157,7 +194,7 @@ public class OrderSagaCoordinator {
     @Transactional
     public void handleInventoryReservationCompleted(OrderFlowEventEnvelope<InventoryReplyPayload> envelope) {
         InventoryReplyPayload reply = envelope.payload();
-        Order order = orderRepository.findById(reply.orderId()).orElse(null);
+        Order order = orderRepository.findByIdForUpdate(reply.orderId()).orElse(null);
         SagaInstance saga = sagaRepository.findById(reply.sagaId()).orElse(null);
         if (order == null || saga == null) {
             return;
@@ -221,7 +258,7 @@ public class OrderSagaCoordinator {
     @Transactional
     public void handleInventoryReservationRejected(OrderFlowEventEnvelope<InventoryReplyPayload> envelope) {
         InventoryReplyPayload reply = envelope.payload();
-        Order order = orderRepository.findById(reply.orderId()).orElse(null);
+        Order order = orderRepository.findByIdForUpdate(reply.orderId()).orElse(null);
         SagaInstance saga = sagaRepository.findById(reply.sagaId()).orElse(null);
         if (order == null || saga == null) {
             return;
@@ -266,7 +303,7 @@ public class OrderSagaCoordinator {
     @Transactional
     public void handlePaymentEvent(OrderFlowEventEnvelope<PaymentEventPayload> envelope) {
         PaymentEventPayload pay = envelope.payload();
-        Order order = orderRepository.findById(pay.orderId()).orElse(null);
+        Order order = orderRepository.findByIdForUpdate(pay.orderId()).orElse(null);
         if (order == null) {
             return;
         }
@@ -349,6 +386,7 @@ public class OrderSagaCoordinator {
         if (order.getStatus() == OrderStatus.CANCELLED || order.getStatus() == OrderStatus.CANCELLATION_PENDING
                 || order.getStatus() == OrderStatus.EXPIRED || order.getStatus() == OrderStatus.INVENTORY_FAILED) {
             // Order can no longer be fulfilled; immediately trigger compensating refund!
+            order.syncPaymentSnapshot(pay.paymentId(), pay.paymentStatus(), pay.capturedAmount(), null, Instant.now());
             dispatchPaymentCompensationRefund(order, saga, pay.paymentId(), pay.amount(), pay.currency(),
                     order.getStatus() == OrderStatus.EXPIRED,
                     "Order already in " + order.getStatus() + " when payment captured", corr, envelope.eventId().toString());
@@ -400,7 +438,7 @@ public class OrderSagaCoordinator {
     @Transactional
     public void handleInventoryConfirmationCompleted(OrderFlowEventEnvelope<InventoryReplyPayload> envelope) {
         InventoryReplyPayload reply = envelope.payload();
-        Order order = orderRepository.findById(reply.orderId()).orElse(null);
+        Order order = orderRepository.findByIdForUpdate(reply.orderId()).orElse(null);
         SagaInstance saga = sagaRepository.findById(reply.sagaId()).orElse(null);
         if (order == null || saga == null) {
             return;
@@ -449,7 +487,7 @@ public class OrderSagaCoordinator {
     @Transactional
     public void handleInventoryConfirmationFailed(OrderFlowEventEnvelope<InventoryReplyPayload> envelope) {
         InventoryReplyPayload reply = envelope.payload();
-        Order order = orderRepository.findById(reply.orderId()).orElse(null);
+        Order order = orderRepository.findByIdForUpdate(reply.orderId()).orElse(null);
         SagaInstance saga = sagaRepository.findById(reply.sagaId()).orElse(null);
         if (order == null || saga == null) {
             return;
@@ -571,10 +609,18 @@ public class OrderSagaCoordinator {
             PaymentEventPayload pay,
             String corr
     ) {
+        if (!pay.compensationRefund() || saga.getStatus() == SagaExecutionStatus.COMPENSATED
+                || saga.getStatus() == SagaExecutionStatus.COMPLETED) {
+            return;
+        }
         compensationRepository.findByIdempotencyKey("saga:" + order.getId() + ":comp-refund")
+                .filter(c -> c.getStatus() == SagaCompensationStatus.DISPATCHED)
                 .ifPresent(c -> {
-                    c.markRetryScheduled(pay.failureReason() != null ? pay.failureReason() : "Refund failed");
+                    c.recordDispatchFailure(pay.failureReason() != null ? pay.failureReason() : "Refund failed");
                     compensationRepository.save(c);
+                    if (c.getStatus() == SagaCompensationStatus.FAILED_TERMINAL) {
+                        escalateCompensationExhausted(order, saga, c);
+                    }
                 });
         sagaHistoryRepository.save(SagaHistory.record(
                 saga.getId(), saga.getCurrentState(), saga.getCurrentState(),
@@ -589,7 +635,10 @@ public class OrderSagaCoordinator {
 
     @Transactional
     public void initiateCancelReleaseSaga(UUID orderId, String reason, ActorContext actor, String correlationId) {
-        Order order = orderRepository.findById(orderId).orElseThrow();
+        Order order = orderRepository.findByIdForUpdate(orderId).orElseThrow();
+        if (!order.getStatus().isCancellable()) {
+            throw new BusinessException(ErrorCode.CONFLICT, "Order cannot be cancelled in current status " + order.getStatus());
+        }
         String corr = safeCorrelation(correlationId, order.getCorrelationId());
         SagaInstance saga = ensureSagaForOrder(order, null, corr);
         saga.switchType(SagaType.ORDER_CANCELLATION);
@@ -652,7 +701,7 @@ public class OrderSagaCoordinator {
     @Transactional
     public void handleInventoryReservationReleased(OrderFlowEventEnvelope<InventoryReplyPayload> envelope) {
         InventoryReplyPayload reply = envelope.payload();
-        Order order = orderRepository.findById(reply.orderId()).orElse(null);
+        Order order = orderRepository.findByIdForUpdate(reply.orderId()).orElse(null);
         SagaInstance saga = sagaRepository.findById(reply.sagaId()).orElse(null);
         if (order == null || saga == null) {
             return;
@@ -688,48 +737,245 @@ public class OrderSagaCoordinator {
     }
 
     /**
-     * Never silently abandon failed compensations: retries due compensation steps cleanly.
+     * Scheduled multi-instance-safe compensation retry and stuck-Saga escalation sweep.
      */
     @Scheduled(fixedDelayString = "${orderflow.order.reconciliation-interval-ms:30000}")
+    public void scheduledCompensationAndStuckSagaSweep() {
+        if (!orderProperties.isAsyncSagaEnabled()) {
+            return;
+        }
+        Runnable sweep = () -> {
+            if (txTemplate != null) {
+                txTemplate.executeWithoutResult(status -> retryDueCompensations());
+                txTemplate.executeWithoutResult(status -> detectAndEscalateStuckSagas());
+            } else {
+                retryDueCompensations();
+                detectAndEscalateStuckSagas();
+            }
+        };
+        DistributedJobLock lock = jobLockProvider != null ? jobLockProvider.getIfAvailable() : null;
+        if (lock != null) {
+            lock.executeWithOptionalLock("order-saga-recovery", Duration.ofSeconds(25), sweep);
+        } else {
+            sweep.run();
+        }
+    }
+
+    /**
+     * Never silently abandon failed compensations: retries due compensation steps cleanly
+     * under deterministic Order -> Saga -> Compensation lock ordering and escalates exhausted
+     * compensations to MANUAL_INTERVENTION_REQUIRED with an automated CRITICAL incident.
+     */
     @Transactional
     public void retryDueCompensations() {
         if (!orderProperties.isAsyncSagaEnabled()) {
             return;
         }
-        List<SagaCompensation> due = compensationRepository.findDueCompensations(Instant.now());
-        for (SagaCompensation comp : due) {
-            if (comp.getStatus() == SagaCompensationStatus.DISPATCHED
-                    && comp.getUpdatedAt().isAfter(Instant.now().minusSeconds(20))) {
+        for (var candidate : compensationRepository.findDueCompensations(Instant.now())) {
+            Order order = orderRepository.findByIdForUpdate(candidate.getOrderId()).orElse(null);
+            if (order == null) continue;
+            SagaCompensation comp = compensationRepository.findById(candidate.getId()).orElse(null);
+            if (comp == null || !comp.isDue(Instant.now())) {
                 continue;
             }
             SagaInstance saga = sagaRepository.findById(comp.getSagaId()).orElse(null);
-            if (saga == null) continue;
-            Order order = orderRepository.findById(saga.getOrderId()).orElse(null);
-            if (order == null) continue;
-
-            if (comp.getCompensationType() == SagaCompensationType.REFUND_PAYMENT && order.getPaymentId() != null) {
-                comp.markRetryScheduled("Re-dispatching compensation refund");
-                if (comp.getStatus() == SagaCompensationStatus.FAILED_TERMINAL) {
-                    compensationRepository.save(comp);
-                    continue;
-                }
-                compensationRepository.save(comp);
-                recordOutbox(
-                        EventTypes.ORDER_REFUND_PAYMENT_REQUESTED,
-                        MessagingTopology.RK_PAY_CMD_REFUND,
-                        "ORDER",
-                        order.getId().toString(),
-                        saga.getId(),
-                        saga.getCorrelationId(),
-                        null,
-                        new PaymentCommandPayload(
-                                saga.getId(), order.getId(), order.getOrderNumber(), order.getPaymentId(),
-                                order.getTotalAmount(), order.getCurrency(),
-                                comp.getIdempotencyKey() + ":retry:" + comp.getAttemptCount(),
-                                "Scheduled compensation refund retry", true, false, SAGA_ACTOR.userId(), SAGA_ACTOR.email()
-                        )
-                );
+            if (saga == null || saga.getStatus() == SagaExecutionStatus.COMPLETED || saga.getStatus() == SagaExecutionStatus.COMPENSATED) {
+                continue;
             }
+            if (comp.getAttemptCount() >= comp.getMaxAttempts()) {
+                comp.recordDispatchFailure(comp.getLastError() == null ? "Compensation response timed out" : comp.getLastError());
+                escalateCompensationExhausted(order, saga, comp);
+                continue;
+            }
+            comp.markRetryDispatched();
+            dispatchCompensationCommand(order, saga, comp, "Scheduled compensation retry", SAGA_ACTOR, saga.getCorrelationId());
+        }
+    }
+
+    @Transactional
+    public int detectAndEscalateStuckSagas() {
+        if (!orderProperties.isAsyncSagaEnabled()) {
+            return 0;
+        }
+        Instant cutoff = Instant.now().minusSeconds(Math.max(15L, orderProperties.getStuckSagaThresholdSeconds()));
+        var staleCandidates = sagaRepository.findStaleSagas(
+                List.of(SagaExecutionStatus.STARTED, SagaExecutionStatus.IN_PROGRESS, SagaExecutionStatus.COMPENSATING),
+                cutoff
+        );
+        int escalated = 0;
+        for (var candidate : staleCandidates) {
+            Order order = orderRepository.findByIdForUpdate(candidate.getOrderId()).orElse(null);
+            if (order == null) continue;
+            SagaInstance saga = sagaRepository.findById(candidate.getId()).orElse(null);
+            if (saga == null || !saga.getUpdatedAt().isBefore(cutoff)) {
+                continue;
+            }
+            if (order.getStatus() == OrderStatus.AWAITING_PAYMENT || order.getStatus() == OrderStatus.PAYMENT_AUTHORIZED
+                    || order.getStatus() == OrderStatus.PAYMENT_FAILED || order.getStatus().isTerminal()) {
+                continue;
+            }
+            if (saga.getStatus() != SagaExecutionStatus.STARTED
+                    && saga.getStatus() != SagaExecutionStatus.IN_PROGRESS
+                    && saga.getStatus() != SagaExecutionStatus.COMPENSATING) {
+                continue;
+            }
+            String prev = saga.getCurrentState();
+            String msg = "Saga exceeded stuck threshold (" + orderProperties.getStuckSagaThresholdSeconds() + "s) at state " + prev;
+            saga.advance("MANUAL_INTERVENTION_REQUIRED", saga.getCurrentStep(), SagaExecutionStatus.MANUAL_INTERVENTION_REQUIRED, msg);
+            sagaRepository.save(saga);
+            sagaHistoryRepository.save(SagaHistory.record(
+                    saga.getId(), prev, "MANUAL_INTERVENTION_REQUIRED",
+                    null, "STUCK_SAGA_ESCALATION", msg, SAGA_ACTOR.email(), saga.getCorrelationId()
+            ));
+            reportSagaIncident(
+                    IncidentFailureCategory.STUCK_SAGA,
+                    IncidentSeverity.CRITICAL,
+                    "STUCK_SAGA:" + saga.getId(),
+                    "Stuck Saga " + saga.getOrderNumber() + " requires intervention",
+                    msg, saga.getCorrelationId(), saga.getId(), order.getId(), null, 0, msg
+            );
+            escalated++;
+        }
+        return escalated;
+    }
+
+    @Transactional
+    public String manualRetryCompensation(UUID compensationId, String reason, ActorContext actor, String correlationId) {
+        UUID orderId = compensationRepository.findOrderId(compensationId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "Compensation record not found"));
+        Order order = orderRepository.findByIdForUpdate(orderId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "Order not found"));
+        SagaCompensation comp = compensationRepository.findById(compensationId).orElseThrow();
+        SagaInstance saga = sagaRepository.findById(comp.getSagaId()).orElseThrow();
+
+        if (comp.getStatus() == SagaCompensationStatus.SUCCEEDED
+                || saga.getStatus() == SagaExecutionStatus.COMPLETED
+                || saga.getStatus() == SagaExecutionStatus.COMPENSATED) {
+            throw new BusinessException(ErrorCode.CONFLICT,
+                    "Compensation retry rejected: workflow is already terminal (" + saga.getStatus() + " / " + comp.getStatus() + ")");
+        }
+        if (comp.getStatus() == SagaCompensationStatus.DISPATCHED && !comp.isDue(Instant.now())) {
+            throw new BusinessException(ErrorCode.CONFLICT, "Compensation already dispatched and awaiting a response");
+        }
+
+        String prev = saga.getCurrentState();
+        comp.markManualRetryDispatched(reason);
+        compensationRepository.save(comp);
+        saga.advance("COMPENSATING_MANUAL_RETRY", comp.getStepName(), SagaExecutionStatus.COMPENSATING, null);
+        sagaRepository.save(saga);
+        String corr = safeCorrelation(correlationId, saga.getCorrelationId());
+        sagaHistoryRepository.save(SagaHistory.record(
+                saga.getId(), prev, "COMPENSATING_MANUAL_RETRY",
+                null, "MANUAL_COMPENSATION_RETRY",
+                "Operator compensation retry: " + reason.trim(), actor.email(), corr
+        ));
+        dispatchCompensationCommand(order, saga, comp, reason, actor, corr);
+        return comp.getStatus().name();
+    }
+
+    private void escalateCompensationExhausted(Order order, SagaInstance saga, SagaCompensation comp) {
+        String prev = saga.getCurrentState();
+        String msg = "Compensation " + comp.getCompensationType() + " exhausted " + comp.getMaxAttempts()
+                + " attempts: " + comp.getLastError();
+        if (saga.getStatus() != SagaExecutionStatus.COMPLETED && saga.getStatus() != SagaExecutionStatus.COMPENSATED) {
+            saga.advance("MANUAL_INTERVENTION_REQUIRED", comp.getStepName(), SagaExecutionStatus.MANUAL_INTERVENTION_REQUIRED, msg);
+            sagaRepository.save(saga);
+            sagaHistoryRepository.save(SagaHistory.record(
+                    saga.getId(), prev, "MANUAL_INTERVENTION_REQUIRED",
+                    null, "COMPENSATION_EXHAUSTED", msg, SAGA_ACTOR.email(), saga.getCorrelationId()
+            ));
+        }
+        reportSagaIncident(
+                IncidentFailureCategory.COMPENSATION_EXHAUSTED,
+                IncidentSeverity.CRITICAL,
+                "COMP_EXHAUSTED:" + comp.getId(),
+                "Compensation exhausted for Order " + order.getOrderNumber(),
+                msg, saga.getCorrelationId(), saga.getId(), order.getId(), comp.getId(), comp.getAttemptCount(), msg
+        );
+    }
+
+    private void dispatchCompensationCommand(
+            Order order,
+            SagaInstance saga,
+            SagaCompensation comp,
+            String reason,
+            ActorContext actor,
+            String corr
+    ) {
+        String key = comp.getIdempotencyKey() + ":retry:" + comp.getAttemptCount();
+        if (comp.getCompensationType() == SagaCompensationType.REFUND_PAYMENT && order.getPaymentId() != null) {
+            recordOutbox(
+                    EventTypes.ORDER_REFUND_PAYMENT_REQUESTED,
+                    MessagingTopology.RK_PAY_CMD_REFUND,
+                    "ORDER", order.getId().toString(),
+                    saga.getId(), corr, null,
+                    new PaymentCommandPayload(
+                            saga.getId(), order.getId(), order.getOrderNumber(), order.getPaymentId(),
+                            order.getTotalAmount(), order.getCurrency(),
+                            key, reason, true, order.getStatus() == OrderStatus.EXPIRED
+                                    || (saga.getFailureReason() != null && saga.getFailureReason().toLowerCase(java.util.Locale.ROOT).contains("expired")),
+                            actor.userId(), actor.email()
+                    )
+            );
+        } else if (comp.getCompensationType() == SagaCompensationType.RELEASE_INVENTORY) {
+            List<InventoryLineItem> items = itemRepository.findByOrderIdOrderByLineNumberAsc(order.getId()).stream()
+                    .map(i -> new InventoryLineItem(
+                            i.getId(), i.getProductId(), i.getWarehouseId(), i.getSkuSnapshot(),
+                            i.getQuantity(), i.getReservationIdempotencyKey(), i.getReservationId()))
+                    .toList();
+            recordOutbox(
+                    EventTypes.ORDER_RELEASE_INVENTORY_REQUESTED,
+                    MessagingTopology.RK_INV_CMD_RELEASE,
+                    "ORDER", order.getId().toString(),
+                    saga.getId(), corr, null,
+                    new InventoryCommandPayload(
+                            saga.getId(), order.getId(), order.getOrderNumber(),
+                            comp.getId(), actor.userId(), actor.email(), items, reason
+                    )
+            );
+        } else if (comp.getCompensationType() == SagaCompensationType.REVERSE_INVENTORY_CONFIRMATION) {
+            List<InventoryLineItem> items = itemRepository.findByOrderIdOrderByLineNumberAsc(order.getId()).stream()
+                    .map(i -> new InventoryLineItem(
+                            i.getId(), i.getProductId(), i.getWarehouseId(), i.getSkuSnapshot(),
+                            i.getQuantity(), i.getReservationIdempotencyKey(), i.getReservationId()))
+                    .toList();
+            recordOutbox(
+                    EventTypes.ORDER_REVERSE_CONFIRMATION_REQUESTED,
+                    MessagingTopology.RK_INV_CMD_REVERSE_CONFIRM,
+                    "ORDER", order.getId().toString(),
+                    saga.getId(), corr, null,
+                    new InventoryCommandPayload(
+                            saga.getId(), order.getId(), order.getOrderNumber(),
+                            comp.getId(), actor.userId(), actor.email(), items, reason
+                    )
+            );
+        }
+    }
+
+    private void reportSagaIncident(
+            IncidentFailureCategory category,
+            IncidentSeverity severity,
+            String dedupKey,
+            String title,
+            String summary,
+            String correlationId,
+            UUID sagaId,
+            UUID orderId,
+            UUID compensationId,
+            int retryCount,
+            String error
+    ) {
+        IncidentManagementService service = incidentServiceProvider != null ? incidentServiceProvider.getIfAvailable() : null;
+        if (service == null) {
+            return;
+        }
+        try {
+            service.reportOrDeduplicate(
+                    category, severity, "order-service", dedupKey, title, summary,
+                    correlationId, sagaId, orderId, null, null, compensationId, retryCount, error
+            );
+        } catch (Exception ex) {
+            log.warn("Non-fatal incident report failure [dedupKey={}]: {}", dedupKey, ex.getMessage());
         }
     }
 

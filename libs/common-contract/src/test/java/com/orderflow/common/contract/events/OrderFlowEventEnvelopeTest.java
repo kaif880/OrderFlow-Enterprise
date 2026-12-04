@@ -77,5 +77,49 @@ class OrderFlowEventEnvelopeTest {
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> EventSensitiveDataGuard.assertSafePayload("{\"ref\":\"4111-1111-1111-1111\"}"))
                 .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> EventSensitiveDataGuard.assertSafePayload("{\"ref\":\"5555 5555 5555 4444\"}"))
+                .isInstanceOf(IllegalArgumentException.class);
+        // Luhn-valid 202-prefixed card PAN (no broad '202' prefix exemption!) must still be rejected
+        assertThatThrownBy(() -> EventSensitiveDataGuard.assertSafePayload("{\"notes\":\"Card 2020-0000-0000-0002\"}"))
+                .isInstanceOf(IllegalArgumentException.class);
+        // Even inside an identifier field, an un-stamped Luhn PAN inside providerTransactionRef is rejected
+        assertThatThrownBy(() -> EventSensitiveDataGuard.assertSafePayload("{\"providerTransactionRef\":\"SIM-CAP-4111111111111111\"}"))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void sensitiveDataGuardAllowsLegitimateSchemaStampedIdentifiersAndUuids() {
+        String safeJson = """
+                {
+                  "eventId": "12345678-1234-4321-8123-123456789012",
+                  "sagaId": "99999999-8888-4777-8666-555544443333",
+                  "eventType": "inventory.reservation.completed",
+                  "schemaVersion": 1,
+                  "timestamp": "2026-12-04T15:30:00.123456Z",
+                  "payload": {
+                    "orderNumber": "ORD-20261204-12345672",
+                    "reason": "Reservation for order ORD-20261204-12345672",
+                    "items": [{"expiresAt": 1796398200.123456789}]
+                  }
+                }
+                """;
+        EventSensitiveDataGuard.assertSafePayload(safeJson);
+    }
+
+    @Test
+    void sensitiveDataGuardChecksUnknownPathsMalformedReferencesAndDecodedCredentials() {
+        for (String json : new String[] {
+                "{\"occurredAt\":\"20261204145423\"}",
+                "{\"correlationId\":\"corr-20261204145423-ab12\"}",
+                "{\"orderNumber\":\"ORD-20261204-12345672\"}",
+                "{\"payload\":{\"orderNumber\":\"ORD-20260230-12345672\"},\"eventType\":\"payment.captured\",\"schemaVersion\":1}",
+                "{\"payload\":{\"items\":[{\"expiresAt\":20261204145423}]},\"eventType\":\"inventory.reservation.completed\",\"schemaVersion\":1}",
+                "{\"pa\\u0073sword\":{}}",
+                "{\"note\":\"-----BEG\\u0049N EC PRIVATE KEY-----\"}",
+                "{\"note\":\"Be\\u0061rer abc.def.ghi\"}"
+        }) {
+            assertThatThrownBy(() -> EventSensitiveDataGuard.assertSafePayload(json))
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
     }
 }

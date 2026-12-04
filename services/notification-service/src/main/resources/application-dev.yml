@@ -16,6 +16,10 @@ spring:
       port: ${ORDERFLOW_REDIS_PORT:6380}
       password: ${ORDERFLOW_REDIS_PASSWORD}
   rabbitmq:
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
     host: ${ORDERFLOW_RABBITMQ_HOST:localhost}
     port: ${ORDERFLOW_RABBITMQ_AMQP_PORT:5673}
     virtual-host: ${ORDERFLOW_RABBITMQ_VHOST:orderflow}
@@ -27,6 +31,5 @@ orderflow:
     infrastructure-mode: DEV_DOCKER_INFRA
   messaging:
     enabled: true
-    publisher-enabled: false
     declare-all-queues: false
     service-name: notification-service

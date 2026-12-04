@@ -1,3 +1,4 @@
 com.orderflow.common.web.OrderFlowWebAutoConfiguration
 com.orderflow.common.web.OrderFlowSecurityAutoConfiguration
 com.orderflow.common.messaging.OrderFlowMessagingAutoConfiguration
+com.orderflow.common.resilience.OrderFlowResilienceAutoConfiguration

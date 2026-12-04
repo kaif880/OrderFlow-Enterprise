@@ -68,3 +68,29 @@ export interface ServiceSystemInfo {
   capabilities: string[];
   timestamp: string;
 }
+
+export interface CircuitBreakerSnapshot {
+  service: string;
+  name: string;
+  state: string;
+  failureRate: number;
+  slowCallRate: number;
+  bufferedCalls: number;
+  failedCalls: number;
+  notPermittedCalls: number;
+}
+
+export interface BulkheadSnapshot {
+  service: string;
+  name: string;
+  availableConcurrentCalls: number;
+  maxAllowedConcurrentCalls: number;
+}
+
+export interface PlatformResilienceSnapshot {
+  gatewayStatus: ServiceHealthState;
+  checkedAt: string;
+  services: ServiceHealthSummary[];
+  circuitBreakers: CircuitBreakerSnapshot[];
+  bulkheads: BulkheadSnapshot[];
+}

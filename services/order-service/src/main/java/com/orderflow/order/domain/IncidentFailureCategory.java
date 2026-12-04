@@ -1,0 +1,13 @@
+package com.orderflow.order.domain;
+
+public enum IncidentFailureCategory {
+    CIRCUIT_BREAKER_OPEN,
+    BROKER_OUTAGE,
+    DLQ_POISON_EVENT,
+    OUTBOX_EXHAUSTED,
+    COMPENSATION_EXHAUSTED,
+    STUCK_SAGA,
+    CONCURRENCY_ANOMALY,
+    REDIS_DEGRADED,
+    DOWNSTREAM_TIMEOUT
+}

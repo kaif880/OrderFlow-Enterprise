@@ -6,9 +6,19 @@ import com.orderflow.common.contract.CorrelationConstants;
 import com.orderflow.common.contract.ErrorCode;
 import com.orderflow.payment.client.OrderClientException.FailureCategory;
 import com.orderflow.payment.config.PaymentProperties;
+import io.github.resilience4j.bulkhead.Bulkhead;
+import io.github.resilience4j.bulkhead.BulkheadFullException;
+import io.github.resilience4j.bulkhead.BulkheadRegistry;
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
+import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig;
+import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
+import io.github.resilience4j.core.IntervalFunction;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
@@ -32,11 +42,25 @@ public class HttpOrderClient implements OrderClient {
     private final ServiceTokenClient serviceTokenClient;
     private final ObjectMapper objectMapper;
     private final RestClient restClient;
+    private final CircuitBreaker circuitBreaker;
+    private final Bulkhead bulkhead;
+    private final IntervalFunction retryBackoff;
 
     public HttpOrderClient(
             PaymentProperties paymentProperties,
             ServiceTokenClient serviceTokenClient,
             ObjectMapper objectMapper
+    ) {
+        this(paymentProperties, serviceTokenClient, objectMapper, null, null);
+    }
+
+    @Autowired
+    public HttpOrderClient(
+            PaymentProperties paymentProperties,
+            ServiceTokenClient serviceTokenClient,
+            ObjectMapper objectMapper,
+            ObjectProvider<CircuitBreakerRegistry> cbRegistryProvider,
+            ObjectProvider<BulkheadRegistry> bulkheadRegistryProvider
     ) {
         this.properties = paymentProperties.getOrder();
         this.serviceTokenClient = serviceTokenClient;
@@ -48,6 +72,24 @@ public class HttpOrderClient implements OrderClient {
                 .baseUrl(properties.getBaseUrl())
                 .requestFactory(factory)
                 .build();
+
+        CircuitBreakerRegistry cbReg = cbRegistryProvider != null ? cbRegistryProvider.getIfAvailable() : null;
+        if (cbReg == null) {
+            cbReg = CircuitBreakerRegistry.ofDefaults();
+        }
+        CircuitBreakerConfig cbCfg = CircuitBreakerConfig.from(cbReg.getDefaultConfig())
+                .recordException(ex -> !(ex instanceof OrderClientException oce)
+                        || oce.getCategory() == FailureCategory.TRANSIENT_UNAVAILABLE)
+                .build();
+        this.circuitBreaker = cbReg.circuitBreaker("order-service", cbCfg);
+
+        BulkheadRegistry bhReg = bulkheadRegistryProvider != null ? bulkheadRegistryProvider.getIfAvailable() : null;
+        if (bhReg == null) {
+            bhReg = BulkheadRegistry.ofDefaults();
+        }
+        this.bulkhead = bhReg.bulkhead("order-service");
+        long baseMs = Math.max(10L, properties.getSyncRetryDelayMs());
+        this.retryBackoff = IntervalFunction.ofExponentialRandomBackoff(baseMs, 2.0, 0.25, Math.max(500L, baseMs * 8));
     }
 
     @Override
@@ -187,7 +229,7 @@ public class HttpOrderClient implements OrderClient {
                 lastTransient = ex;
                 log.warn("Transient Order Service error on {} [attempt={}/{}]: {}", label, attempt, maxAttempts, ex.getMessage());
                 if (attempt < maxAttempts) {
-                    sleepQuietly(properties.getSyncRetryDelayMs() * attempt);
+                    sleepQuietly(retryBackoff.apply(attempt));
                 }
             }
         }
@@ -195,6 +237,23 @@ public class HttpOrderClient implements OrderClient {
     }
 
     private JsonNode executeSingleWithTokenRefresh(CheckedJsonCall call) {
+        try {
+            return Bulkhead.decorateSupplier(
+                    bulkhead,
+                    CircuitBreaker.decorateSupplier(circuitBreaker, () -> executeSingleRaw(call))
+            ).get();
+        } catch (CallNotPermittedException ex) {
+            throw new OrderClientException(
+                    FailureCategory.TRANSIENT_UNAVAILABLE, ErrorCode.DOWNSTREAM_UNAVAILABLE, 503,
+                    "Order Service circuit breaker is OPEN (fail-fast)", ex, true);
+        } catch (BulkheadFullException ex) {
+            throw new OrderClientException(
+                    FailureCategory.TRANSIENT_UNAVAILABLE, ErrorCode.DOWNSTREAM_UNAVAILABLE, 503,
+                    "Order client bulkhead capacity exceeded (fail-fast)", ex, true);
+        }
+    }
+
+    private JsonNode executeSingleRaw(CheckedJsonCall call) {
         try {
             return call.execute(serviceTokenClient.getServiceToken());
         } catch (RestClientResponseException ex) {

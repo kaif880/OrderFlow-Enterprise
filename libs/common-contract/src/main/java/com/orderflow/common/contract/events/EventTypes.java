@@ -40,4 +40,7 @@ public final class EventTypes {
 
     // Order -> Notification events
     public static final String NOTIFICATION_ORDER_LIFECYCLE = "notification.order.lifecycle";
+
+    // Cross-service system incidents
+    public static final String SYSTEM_INCIDENT_REPORTED = "system.incident.reported";
 }

@@ -12,7 +12,9 @@ import org.springframework.amqp.core.TopicExchange;
 import org.springframework.amqp.rabbit.config.SimpleRabbitListenerContainerFactory;
 import org.springframework.amqp.rabbit.connection.ConnectionFactory;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.autoconfigure.amqp.ConnectionFactoryCustomizer;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -32,6 +34,16 @@ import org.springframework.transaction.support.TransactionTemplate;
 @ConditionalOnProperty(name = "orderflow.messaging.enabled", havingValue = "true")
 @EnableConfigurationProperties(MessagingProperties.class)
 public class OrderFlowMessagingAutoConfiguration {
+
+    @Bean
+    public ConnectionFactoryCustomizer orderFlowBrokerTimeouts(MessagingProperties properties) {
+        return factory -> {
+            int timeoutMs = Math.toIntExact(properties.getPublishConfirmTimeoutMs());
+            factory.setHandshakeTimeout(timeoutMs);
+            factory.setChannelRpcTimeout(timeoutMs);
+            factory.setConnectionTimeout(Math.min(factory.getConnectionTimeout(), timeoutMs));
+        };
+    }
 
     @Bean
     public TopicExchange orderFlowEventsExchange() {
@@ -69,6 +81,12 @@ public class OrderFlowMessagingAutoConfiguration {
         public Binding bindOrderSagaPaymentEvents(Queue orderSagaQueue, TopicExchange orderFlowEventsExchange) {
             return BindingBuilder.bind(orderSagaQueue).to(orderFlowEventsExchange)
                     .with(MessagingTopology.BIND_ALL_PAYMENT_EVENTS);
+        }
+
+        @Bean
+        public Binding bindOrderSagaIncidents(Queue orderSagaQueue, TopicExchange orderFlowEventsExchange) {
+            return BindingBuilder.bind(orderSagaQueue).to(orderFlowEventsExchange)
+                    .with(MessagingTopology.BIND_ALL_INCIDENTS);
         }
 
         @Bean
@@ -199,10 +217,18 @@ public class OrderFlowMessagingAutoConfiguration {
             EntityManager entityManager,
             TransactionTemplate transactionTemplate,
             RabbitTemplate rabbitTemplate,
-            MessagingProperties properties
+            MessagingProperties properties,
+            ObjectProvider<MessagingFailureCallback> failureCallbackProvider
     ) {
         rabbitTemplate.setMandatory(true);
-        return new OutboxPublisherService(repository, entityManager, transactionTemplate, rabbitTemplate, properties);
+        return new OutboxPublisherService(
+                repository,
+                entityManager,
+                transactionTemplate,
+                rabbitTemplate,
+                properties,
+                failureCallbackProvider.getIfAvailable()
+        );
     }
 
     @Bean
@@ -211,9 +237,15 @@ public class OrderFlowMessagingAutoConfiguration {
             InboxEventRepository inboxRepository,
             TransactionTemplate transactionTemplate,
             ObjectMapper objectMapper,
-            RabbitTemplate rabbitTemplate,
-            MessagingProperties properties
+            MessagingProperties properties,
+            ObjectProvider<MessagingFailureCallback> failureCallbackProvider
     ) {
-        return new InboxMessageProcessor(inboxRepository, transactionTemplate, objectMapper, rabbitTemplate, properties);
+        return new InboxMessageProcessor(
+                inboxRepository,
+                transactionTemplate,
+                objectMapper,
+                properties,
+                failureCallbackProvider.getIfAvailable()
+        );
     }
 }

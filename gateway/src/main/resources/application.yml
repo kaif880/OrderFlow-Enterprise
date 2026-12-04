@@ -3,6 +3,9 @@ spring:
     name: api-gateway
   cloud:
     gateway:
+      httpclient:
+        connect-timeout: 2000
+        response-timeout: 8s
       default-filters:
         - DedupeResponseHeader=Access-Control-Allow-Credentials Access-Control-Allow-Origin
       routes:
@@ -10,6 +13,15 @@ spring:
           uri: http://${ORDERFLOW_AUTH_HOST:localhost}:${ORDERFLOW_AUTH_PORT:8081}
           predicates:
             - Path=/api/v1/auth/**,/.well-known/jwks.json
+          filters:
+            - name: CircuitBreaker
+              args:
+                name: auth-service-gw
+                fallbackUri: forward:/fallback/auth-service
+                statusCodes:
+                  - 502
+                  - 503
+                  - 504
         - id: auth-service-direct
           uri: http://${ORDERFLOW_AUTH_HOST:localhost}:${ORDERFLOW_AUTH_PORT:8081}
           predicates:
@@ -38,7 +50,16 @@ spring:
         - id: order-service-api
           uri: http://${ORDERFLOW_ORDER_HOST:localhost}:${ORDERFLOW_ORDER_PORT:8082}
           predicates:
-            - Path=/api/v1/orders/**,/api/v1/events/**
+            - Path=/api/v1/orders/**,/api/v1/events/**,/api/v1/incidents/**
+          filters:
+            - name: CircuitBreaker
+              args:
+                name: order-service-gw
+                fallbackUri: forward:/fallback/order-service
+                statusCodes:
+                  - 502
+                  - 503
+                  - 504
 
         - id: inventory-service-direct
           uri: http://${ORDERFLOW_INVENTORY_HOST:localhost}:${ORDERFLOW_INVENTORY_PORT:8083}
@@ -56,6 +77,15 @@ spring:
           uri: http://${ORDERFLOW_INVENTORY_HOST:localhost}:${ORDERFLOW_INVENTORY_PORT:8083}
           predicates:
             - Path=/api/v1/inventory/**
+          filters:
+            - name: CircuitBreaker
+              args:
+                name: inventory-service-gw
+                fallbackUri: forward:/fallback/inventory-service
+                statusCodes:
+                  - 502
+                  - 503
+                  - 504
 
         - id: payment-service-direct
           uri: http://${ORDERFLOW_PAYMENT_HOST:localhost}:${ORDERFLOW_PAYMENT_PORT:8084}
@@ -73,6 +103,15 @@ spring:
           uri: http://${ORDERFLOW_PAYMENT_HOST:localhost}:${ORDERFLOW_PAYMENT_PORT:8084}
           predicates:
             - Path=/api/v1/payments/**
+          filters:
+            - name: CircuitBreaker
+              args:
+                name: payment-service-gw
+                fallbackUri: forward:/fallback/payment-service
+                statusCodes:
+                  - 502
+                  - 503
+                  - 504
 
         - id: notification-service-direct
           uri: http://${ORDERFLOW_NOTIFICATION_HOST:localhost}:${ORDERFLOW_NOTIFICATION_PORT:8085}
@@ -90,6 +129,15 @@ spring:
           uri: http://${ORDERFLOW_NOTIFICATION_HOST:localhost}:${ORDERFLOW_NOTIFICATION_PORT:8085}
           predicates:
             - Path=/api/v1/notifications/**
+          filters:
+            - name: CircuitBreaker
+              args:
+                name: notification-service-gw
+                fallbackUri: forward:/fallback/notification-service
+                statusCodes:
+                  - 502
+                  - 503
+                  - 504
 
 server:
   port: ${ORDERFLOW_GATEWAY_PORT:8080}
@@ -129,8 +177,8 @@ orderflow:
         fail-closed: true
   gateway:
     version: 0.1.0-SNAPSHOT
-    phase: Phase 2 - Authentication and Security
-    health-probe-timeout-ms: 2000
+    phase: Phase 7 - Concurrency, Reliability & Resilience
+    health-probe-timeout-ms: 4500
     cors-allowed-origins:
       - http://localhost:5174
       - http://127.0.0.1:5174

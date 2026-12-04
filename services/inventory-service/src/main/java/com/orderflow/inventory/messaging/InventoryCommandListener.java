@@ -1,5 +1,7 @@
 package com.orderflow.inventory.messaging;
 
+import com.orderflow.common.contract.BusinessException;
+import com.orderflow.common.contract.ErrorCode;
 import com.orderflow.common.contract.events.EventTypes;
 import com.orderflow.common.contract.events.MessagingTopology;
 import com.orderflow.common.contract.events.OrderFlowEventEnvelope;
@@ -9,6 +11,7 @@ import com.orderflow.common.contract.events.SagaEventPayloads.InventoryLineResul
 import com.orderflow.common.contract.events.SagaEventPayloads.InventoryReplyPayload;
 import com.orderflow.common.messaging.InboxMessageProcessor;
 import com.orderflow.common.messaging.OutboxEventRecorder;
+import com.orderflow.inventory.domain.ReservationStatus;
 import com.orderflow.inventory.dto.InventoryDtos.ActorContext;
 import com.orderflow.inventory.dto.InventoryDtos.ReservationResponse;
 import com.orderflow.inventory.dto.InventoryDtos.ReserveStockRequest;
@@ -89,13 +92,10 @@ public class InventoryCommandListener {
                         item.orderItemId(), res.id(), item.idempotencyKey(),
                         res.status().name(), res.expiresAt(), null
                 ));
-            } catch (Exception ex) {
+            } catch (BusinessException ex) {
                 // Rollback any already reserved lines in this order batch
                 for (UUID rid : succeededIds) {
-                    try {
-                        inNewTx(() -> reservationPort.release(rid, "Saga rollback on partial reserve failure", actor));
-                    } catch (Exception ignored) {
-                    }
+                    releaseIdempotently(rid, "Saga rollback on partial reserve failure", actor);
                 }
                 List<InventoryLineResult> rollbackResults = new ArrayList<>();
                 for (InventoryLineResult ok : results) {
@@ -145,19 +145,16 @@ public class InventoryCommandListener {
             }
             try {
                 final UUID targetResId = resId;
-                ReservationResponse confirmed = inNewTx(() -> reservationPort.confirm(targetResId, cmd.reason(), actor));
+                ReservationResponse confirmed = confirmIdempotently(targetResId, cmd.reason(), actor);
                 confirmedIds.add(confirmed.id());
                 results.add(new InventoryLineResult(
                         item.orderItemId(), confirmed.id(), item.idempotencyKey(),
                         confirmed.status().name(), confirmed.expiresAt(), null
                 ));
-            } catch (Exception ex) {
+            } catch (BusinessException ex) {
                 boolean expired = ex.getMessage() != null && ex.getMessage().toLowerCase().contains("expired");
                 for (UUID cid : confirmedIds) {
-                    try {
-                        inNewTx(() -> reservationPort.reverseConfirmation(cid, "Saga reversal on partial confirmation failure", actor));
-                    } catch (Exception ignored) {
-                    }
+                    reverseConfirmationIdempotently(cid, "Saga reversal on partial confirmation failure", actor);
                 }
                 List<InventoryLineResult> failedResults = new ArrayList<>();
                 for (InventoryLineResult ok : results) {
@@ -203,19 +200,11 @@ public class InventoryCommandListener {
             if (resId == null) {
                 resId = reservationPort.getReservationByIdempotencyKey(item.idempotencyKey()).id();
             }
-            try {
-                final UUID targetResId = resId;
-                ReservationResponse rel = inNewTx(() -> reservationPort.release(targetResId, cmd.reason(), actor));
-                results.add(new InventoryLineResult(
-                        item.orderItemId(), rel.id(), item.idempotencyKey(),
-                        rel.status().name(), rel.expiresAt(), null
-                ));
-            } catch (Exception ex) {
-                results.add(new InventoryLineResult(
-                        item.orderItemId(), resId, item.idempotencyKey(),
-                        "RELEASED", null, ex.getMessage()
-                ));
-            }
+            ReservationResponse rel = releaseIdempotently(resId, cmd.reason(), actor);
+            results.add(new InventoryLineResult(
+                    item.orderItemId(), rel.id(), item.idempotencyKey(),
+                    rel.status().name(), rel.expiresAt(), null
+            ));
         }
         recordReply(
                 EventTypes.INVENTORY_RESERVATION_RELEASED,
@@ -237,7 +226,8 @@ public class InventoryCommandListener {
             if (resId == null) {
                 resId = reservationPort.getReservationByIdempotencyKey(item.idempotencyKey()).id();
             }
-            ReservationResponse rev = reservationPort.reverseConfirmation(resId, cmd.reason(), actor);
+            final UUID targetResId = resId;
+            ReservationResponse rev = reverseConfirmationIdempotently(targetResId, cmd.reason(), actor);
             results.add(new InventoryLineResult(
                     item.orderItemId(), rev.id(), item.idempotencyKey(),
                     rev.status().name(), rev.expiresAt(), null
@@ -252,6 +242,48 @@ public class InventoryCommandListener {
                         "REVERSED", false, cmd.reason(), results
                 )
         );
+    }
+
+    private ReservationResponse confirmIdempotently(UUID reservationId, String reason, ActorContext actor) {
+        try {
+            return inNewTx(() -> reservationPort.confirm(reservationId, reason, actor));
+        } catch (BusinessException ex) {
+            if (ex.getErrorCode() == ErrorCode.CONFLICT) {
+                ReservationResponse existing = reservationPort.getReservation(reservationId);
+                if (existing.status() == ReservationStatus.CONFIRMED) {
+                    return existing;
+                }
+            }
+            throw ex;
+        }
+    }
+
+    private ReservationResponse releaseIdempotently(UUID reservationId, String reason, ActorContext actor) {
+        try {
+            return inNewTx(() -> reservationPort.release(reservationId, reason, actor));
+        } catch (BusinessException ex) {
+            if (ex.getErrorCode() == ErrorCode.CONFLICT) {
+                ReservationResponse existing = reservationPort.getReservation(reservationId);
+                if (existing.status() == ReservationStatus.RELEASED || existing.status() == ReservationStatus.EXPIRED) {
+                    return existing;
+                }
+            }
+            throw ex;
+        }
+    }
+
+    private ReservationResponse reverseConfirmationIdempotently(UUID reservationId, String reason, ActorContext actor) {
+        try {
+            return inNewTx(() -> reservationPort.reverseConfirmation(reservationId, reason, actor));
+        } catch (BusinessException ex) {
+            if (ex.getErrorCode() == ErrorCode.CONFLICT) {
+                ReservationResponse existing = reservationPort.getReservation(reservationId);
+                if (existing.status() == ReservationStatus.REVERSED || existing.status() == ReservationStatus.RELEASED) {
+                    return existing;
+                }
+            }
+            throw ex;
+        }
     }
 
     private void recordReply(

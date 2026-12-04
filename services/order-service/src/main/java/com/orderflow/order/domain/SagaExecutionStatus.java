@@ -6,5 +6,6 @@ public enum SagaExecutionStatus {
     COMPENSATING,
     COMPLETED,
     COMPENSATED,
-    FAILED
+    FAILED,
+    MANUAL_INTERVENTION_REQUIRED
 }

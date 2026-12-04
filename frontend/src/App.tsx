@@ -2,12 +2,11 @@ import { useCallback, useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { ProtectedRoute } from './components/auth/ProtectedRoute';
 import { AppLayout } from './components/layout/AppLayout';
-import { NAV_ITEMS } from './config/navigation';
 import { MODULE_ALLOWED_ROLES } from './config/rbac';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { AuditLogsPage } from './pages/AuditLogsPage';
-import { DomainModulePage } from './pages/DomainModulePage';
 import { EventsWorkspacePage } from './pages/events/EventsWorkspacePage';
+import { IncidentsWorkspacePage } from './pages/incidents/IncidentsWorkspacePage';
 import { InventoryWorkspacePage } from './pages/inventory/InventoryWorkspacePage';
 import { LoginPage } from './pages/LoginPage';
 import { OrdersWorkspacePage } from './pages/orders/OrdersWorkspacePage';
@@ -81,20 +80,6 @@ function AuthenticatedDashboardRoutes() {
       ? healthSnapshot.gatewayStatus
       : 'UNREACHABLE';
 
-  const placeholderModules = NAV_ITEMS.filter(
-    (item) =>
-      item.id !== 'overview' &&
-      item.id !== 'orders' &&
-      item.id !== 'inventory' &&
-      item.id !== 'warehouses' &&
-      item.id !== 'payments' &&
-      item.id !== 'transactions' &&
-      item.id !== 'events' &&
-      item.id !== 'settings' &&
-      item.id !== 'users-roles' &&
-      item.id !== 'audit-logs'
-  );
-
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
@@ -118,17 +103,6 @@ function AuthenticatedDashboardRoutes() {
                     </ProtectedRoute>
                   }
                 />
-                {placeholderModules.map((moduleConfig) => (
-                  <Route
-                    key={moduleConfig.id}
-                    path={moduleConfig.path}
-                    element={
-                      <ProtectedRoute allowedRoles={MODULE_ALLOWED_ROLES[moduleConfig.id]}>
-                        <DomainModulePage moduleConfig={moduleConfig} />
-                      </ProtectedRoute>
-                    }
-                  />
-                ))}
                 <Route
                   path="/orders/*"
                   element={
@@ -174,6 +148,14 @@ function AuthenticatedDashboardRoutes() {
                   element={
                     <ProtectedRoute allowedRoles={MODULE_ALLOWED_ROLES.events}>
                       <EventsWorkspacePage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/incidents/*"
+                  element={
+                    <ProtectedRoute allowedRoles={MODULE_ALLOWED_ROLES.incidents}>
+                      <IncidentsWorkspacePage />
                     </ProtectedRoute>
                   }
                 />

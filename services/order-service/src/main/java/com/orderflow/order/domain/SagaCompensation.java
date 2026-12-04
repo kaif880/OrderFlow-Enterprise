@@ -104,8 +104,13 @@ public class SagaCompensation {
         this.completedAt = Instant.now();
     }
 
-    public void markRetryScheduled(String error) {
-        this.attemptCount++;
+    public boolean isDue(Instant now) {
+        return (status == SagaCompensationStatus.PENDING || status == SagaCompensationStatus.DISPATCHED
+                || status == SagaCompensationStatus.FAILED_RETRYABLE)
+                && (nextRetryAt == null || !nextRetryAt.isAfter(now));
+    }
+
+    public void recordDispatchFailure(String error) {
         this.lastError = error != null && error.length() > 1000 ? error.substring(0, 1000) : error;
         if (this.attemptCount >= this.maxAttempts) {
             this.status = SagaCompensationStatus.FAILED_TERMINAL;
@@ -114,6 +119,22 @@ public class SagaCompensation {
             this.status = SagaCompensationStatus.FAILED_RETRYABLE;
             this.nextRetryAt = Instant.now().plusSeconds(10L * Math.min(4, this.attemptCount));
         }
+    }
+
+    public void markRetryDispatched() {
+        attemptCount++;
+        status = SagaCompensationStatus.DISPATCHED;
+        nextRetryAt = Instant.now().plusSeconds(15);
+    }
+
+    public void markManualRetryDispatched(String reason) {
+        this.attemptCount++;
+        if (this.attemptCount >= this.maxAttempts) {
+            this.maxAttempts = this.attemptCount + 1;
+        }
+        this.status = SagaCompensationStatus.DISPATCHED;
+        this.nextRetryAt = Instant.now().plusSeconds(15);
+        this.lastError = reason != null && reason.length() > 1000 ? reason.substring(0, 1000) : reason;
     }
 
     public UUID getId() { return id; }

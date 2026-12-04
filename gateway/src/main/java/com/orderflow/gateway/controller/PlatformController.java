@@ -3,6 +3,7 @@ package com.orderflow.gateway.controller;
 import com.orderflow.common.contract.ApiResponse;
 import com.orderflow.common.contract.CorrelationConstants;
 import com.orderflow.common.contract.PlatformHealthSnapshot;
+import com.orderflow.common.contract.ResilienceDtos.PlatformResilienceSnapshot;
 import com.orderflow.common.contract.ServiceSystemInfo;
 import com.orderflow.gateway.config.GatewayPlatformProperties;
 import com.orderflow.gateway.filter.GatewayResponseHelper;
@@ -68,6 +69,7 @@ public class PlatformController {
                         "spring-cloud-gateway-routing",
                         "correlation-id-propagation",
                         "live-downstream-health-probe",
+                        "resilience4j-circuit-breaker",
                         "prometheus-actuator"
                 ),
                 Instant.now()
@@ -81,6 +83,15 @@ public class PlatformController {
         String correlationId = responseHelper.resolveCorrelationId(exchange);
         String authorization = exchange.getRequest().getHeaders().getFirst(HttpHeaders.AUTHORIZATION);
         return platformHealthService.collectHealth(correlationId, authorization)
+                .map(snapshot -> responseHelper.ok(snapshot, exchange));
+    }
+
+    @GetMapping("/platform/resilience")
+    @Operation(summary = "Aggregate live Resilience4j telemetry", description = "Returns Gateway circuit breakers, service health, and downstream Resilience4j circuit breaker and bulkhead states")
+    public Mono<ApiResponse<PlatformResilienceSnapshot>> getPlatformResilience(ServerWebExchange exchange) {
+        String correlationId = responseHelper.resolveCorrelationId(exchange);
+        String authorization = exchange.getRequest().getHeaders().getFirst(HttpHeaders.AUTHORIZATION);
+        return platformHealthService.collectResilience(correlationId, authorization)
                 .map(snapshot -> responseHelper.ok(snapshot, exchange));
     }
 }

@@ -39,8 +39,8 @@ orderflow:
     id: order-service
     display-name: Order Service
     version: 0.1.0-SNAPSHOT
-    phase: Phase 4 - Enterprise Order Processing
-    description: Distributed order lifecycle, server-side catalog validation, and intent-based inventory orchestration service
+    phase: Phase 7 - Concurrency, Reliability & Resilience
+    description: Distributed order lifecycle, Saga orchestration, transactional outbox/inbox, Resilience4j protection, and persistent incident management service
     infrastructure-mode: CONFIGURED_ENV
     capabilities:
       - health-and-actuator
@@ -50,6 +50,9 @@ orderflow:
       - customer-management
       - multi-item-order-orchestration
       - intent-recovery-reconciliation
+      - saga-outbox-inbox-orchestration
+      - resilience4j-circuit-breaker
+      - incident-management-registry
   order:
     tax-rate: ${ORDERFLOW_ORDER_TAX_RATE:0.00}
     shipping-fee: ${ORDERFLOW_ORDER_SHIPPING_FEE:0.00}

@@ -3,9 +3,16 @@ package com.orderflow.gateway.service;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.orderflow.common.contract.CorrelationConstants;
 import com.orderflow.common.contract.PlatformHealthSnapshot;
+import com.orderflow.common.contract.ResilienceDtos.BulkheadSnapshot;
+import com.orderflow.common.contract.ResilienceDtos.CircuitBreakerSnapshot;
+import com.orderflow.common.contract.ResilienceDtos.PlatformResilienceSnapshot;
 import com.orderflow.common.contract.ServiceHealthSummary;
 import com.orderflow.gateway.config.GatewayPlatformProperties;
 import com.orderflow.gateway.config.GatewayPlatformProperties.ServiceTarget;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.cloud.circuitbreaker.resilience4j.ReactiveResilience4JCircuitBreakerFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Service;
 import org.springframework.web.reactive.function.client.WebClient;
@@ -28,10 +35,21 @@ public class PlatformHealthService {
 
     private final WebClient webClient;
     private final GatewayPlatformProperties properties;
+    private final ObjectProvider<ReactiveResilience4JCircuitBreakerFactory> cbFactoryProvider;
 
     public PlatformHealthService(WebClient.Builder webClientBuilder, GatewayPlatformProperties properties) {
+        this(webClientBuilder, properties, null);
+    }
+
+    @Autowired
+    public PlatformHealthService(
+            WebClient.Builder webClientBuilder,
+            GatewayPlatformProperties properties,
+            ObjectProvider<ReactiveResilience4JCircuitBreakerFactory> cbFactoryProvider
+    ) {
         this.webClient = webClientBuilder.build();
         this.properties = properties;
+        this.cbFactoryProvider = cbFactoryProvider;
     }
 
     public Mono<PlatformHealthSnapshot> collectHealth(String correlationId, String authorizationHeader) {
@@ -184,9 +202,115 @@ public class PlatformHealthService {
                 services,
                 properties.getPhase(),
                 false,
-                "Phase 1 reports real downstream health probes only. Order, inventory, payment, and event telemetry begin in Phase 2.",
+                "Live downstream service health probes, gateway circuit breakers, and distributed telemetry.",
                 Instant.now()
         );
+    }
+
+    public Mono<PlatformResilienceSnapshot> collectResilience(String correlationId, String authorizationHeader) {
+        Mono<PlatformHealthSnapshot> healthMono = collectHealth(correlationId, authorizationHeader);
+        Mono<List<ServiceResiliencePayload>> serviceTelemetryMono = Flux.fromIterable(properties.getServices())
+                .flatMapSequential(target -> fetchServiceResilience(target, correlationId, authorizationHeader))
+                .collectList();
+
+        return Mono.zip(healthMono, serviceTelemetryMono)
+                .map(tuple -> {
+                    PlatformHealthSnapshot health = tuple.getT1();
+                    List<CircuitBreakerSnapshot> circuitBreakers = new ArrayList<>();
+                    ReactiveResilience4JCircuitBreakerFactory factory =
+                            cbFactoryProvider != null ? cbFactoryProvider.getIfAvailable() : null;
+                    if (factory != null) {
+                        for (CircuitBreaker cb : factory.getCircuitBreakerRegistry().getAllCircuitBreakers()) {
+                            CircuitBreaker.Metrics metrics = cb.getMetrics();
+                            circuitBreakers.add(new CircuitBreakerSnapshot(
+                                    "api-gateway",
+                                    cb.getName(),
+                                    cb.getState().name(),
+                                    metrics.getFailureRate(),
+                                    metrics.getSlowCallRate(),
+                                    metrics.getNumberOfBufferedCalls(),
+                                    metrics.getNumberOfFailedCalls(),
+                                    metrics.getNumberOfNotPermittedCalls()
+                            ));
+                        }
+                    }
+
+                    List<BulkheadSnapshot> bulkheads = new ArrayList<>();
+                    for (ServiceResiliencePayload payload : tuple.getT2()) {
+                        circuitBreakers.addAll(payload.circuitBreakers());
+                        bulkheads.addAll(payload.bulkheads());
+                    }
+
+                    return new PlatformResilienceSnapshot(
+                            health.gatewayStatus(),
+                            Instant.now(),
+                            health.services(),
+                            circuitBreakers,
+                            bulkheads
+                    );
+                });
+    }
+
+    private Mono<ServiceResiliencePayload> fetchServiceResilience(
+            ServiceTarget target,
+            String correlationId,
+            String authorizationHeader
+    ) {
+        Duration timeout = Duration.ofMillis(properties.getHealthProbeTimeoutMs());
+        return webClient.get()
+                .uri(target.getBaseUrl() + "/api/v1/system/resilience")
+                .headers(h -> {
+                    h.set(CorrelationConstants.CORRELATION_ID_HEADER, correlationId);
+                    if (authorizationHeader != null && !authorizationHeader.isBlank()) {
+                        h.set(HttpHeaders.AUTHORIZATION, authorizationHeader);
+                    }
+                })
+                .retrieve()
+                .bodyToMono(JsonNode.class)
+                .timeout(timeout)
+                .map(root -> parseServiceResilience(target.getId(), root))
+                .onErrorResume(ex -> Mono.just(new ServiceResiliencePayload(List.of(), List.of())));
+    }
+
+    private ServiceResiliencePayload parseServiceResilience(String fallbackServiceId, JsonNode root) {
+        JsonNode data = root != null ? root.path("data") : null;
+        if (data == null || !data.isObject()) {
+            return new ServiceResiliencePayload(List.of(), List.of());
+        }
+        String serviceId = data.path("serviceId").asText(fallbackServiceId);
+        List<CircuitBreakerSnapshot> cbs = new ArrayList<>();
+        if (data.has("circuitBreakers") && data.get("circuitBreakers").isArray()) {
+            for (JsonNode n : data.get("circuitBreakers")) {
+                cbs.add(new CircuitBreakerSnapshot(
+                        n.path("service").asText(serviceId),
+                        n.path("name").asText(),
+                        n.path("state").asText("UNKNOWN"),
+                        (float) n.path("failureRate").asDouble(-1.0),
+                        (float) n.path("slowCallRate").asDouble(-1.0),
+                        n.path("bufferedCalls").asInt(0),
+                        n.path("failedCalls").asInt(0),
+                        n.path("notPermittedCalls").asLong(0)
+                ));
+            }
+        }
+        List<BulkheadSnapshot> bhs = new ArrayList<>();
+        if (data.has("bulkheads") && data.get("bulkheads").isArray()) {
+            for (JsonNode n : data.get("bulkheads")) {
+                bhs.add(new BulkheadSnapshot(
+                        n.path("service").asText(serviceId),
+                        n.path("name").asText(),
+                        n.path("availableConcurrentCalls").asInt(0),
+                        n.path("maxAllowedConcurrentCalls").asInt(0)
+                ));
+            }
+        }
+        return new ServiceResiliencePayload(cbs, bhs);
+    }
+
+    private record ServiceResiliencePayload(
+            List<CircuitBreakerSnapshot> circuitBreakers,
+            List<BulkheadSnapshot> bulkheads
+    ) {
     }
 
     private String summarizeError(Throwable ex) {

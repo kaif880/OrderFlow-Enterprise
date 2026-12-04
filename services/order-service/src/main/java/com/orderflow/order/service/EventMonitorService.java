@@ -3,6 +3,8 @@ package com.orderflow.order.service;
 import com.orderflow.common.contract.BusinessException;
 import com.orderflow.common.contract.ErrorCode;
 import com.orderflow.common.contract.PageResponse;
+import com.orderflow.common.contract.events.EventSensitiveDataGuard;
+import com.orderflow.common.contract.events.EventTypes;
 import com.orderflow.common.contract.events.MessagingTopology;
 import com.orderflow.common.messaging.InboxEventEntity;
 import com.orderflow.common.messaging.InboxEventRepository;
@@ -34,8 +36,10 @@ import org.springframework.amqp.core.Message;
 import org.springframework.amqp.core.MessageBuilder;
 import org.springframework.amqp.core.MessageDeliveryMode;
 import org.springframework.amqp.core.MessageProperties;
+import org.springframework.amqp.rabbit.connection.CorrelationData;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
@@ -45,6 +49,9 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 @Service
 public class EventMonitorService {
@@ -56,6 +63,7 @@ public class EventMonitorService {
     private final OutboxEventRepository outboxRepository;
     private final InboxEventRepository inboxRepository;
     private final ObjectProvider<RabbitTemplate> rabbitTemplateProvider;
+    private final long publishConfirmTimeoutMs;
 
     public EventMonitorService(
             SagaInstanceRepository sagaRepository,
@@ -64,7 +72,8 @@ public class EventMonitorService {
             SagaCompensationRepository compensationRepository,
             OutboxEventRepository outboxRepository,
             InboxEventRepository inboxRepository,
-            ObjectProvider<RabbitTemplate> rabbitTemplateProvider
+            ObjectProvider<RabbitTemplate> rabbitTemplateProvider,
+            @Value("${orderflow.messaging.publish-confirm-timeout-ms:5000}") long publishConfirmTimeoutMs
     ) {
         this.sagaRepository = sagaRepository;
         this.stepRepository = stepRepository;
@@ -73,6 +82,7 @@ public class EventMonitorService {
         this.outboxRepository = outboxRepository;
         this.inboxRepository = inboxRepository;
         this.rabbitTemplateProvider = rabbitTemplateProvider;
+        this.publishConfirmTimeoutMs = publishConfirmTimeoutMs;
     }
 
     @Transactional(readOnly = true)
@@ -155,17 +165,21 @@ public class EventMonitorService {
 
     @Transactional
     public ReplayActionResponse replayOutboxEvent(UUID outboxId, String reason, ActorContext actor) {
-        OutboxEventEntity entity = outboxRepository.findById(outboxId)
+        OutboxEventEntity entity = outboxRepository.findByIdForUpdate(outboxId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "Outbox event not found"));
         if (entity.getStatus() == OutboxStatus.PUBLISHED) {
             throw new BusinessException(ErrorCode.CONFLICT, "Unrestricted replay blocked: outbox event is already PUBLISHED");
+        }
+        if (entity.getStatus() == OutboxStatus.IN_PROGRESS && entity.getLockedUntil() != null
+                && entity.getLockedUntil().isAfter(Instant.now())) {
+            throw new BusinessException(ErrorCode.CONFLICT, "Outbox event is still leased by a publisher");
         }
         assertSagaAllowsReplay(entity.getSagaId());
 
         entity.resetForManualReplay(actor.email());
         outboxRepository.save(entity);
 
-        if (entity.getSagaId() != null) {
+        if (entity.getSagaId() != null && sagaRepository.existsById(entity.getSagaId())) {
             historyRepository.save(SagaHistory.record(
                     entity.getSagaId(), "MANUAL_REPLAY", "OUTBOX_REQUEUED",
                     entity.getEventId(), entity.getEventType(),
@@ -178,10 +192,10 @@ public class EventMonitorService {
 
     @Transactional
     public ReplayActionResponse replayDeadLetterInboxEvent(UUID inboxId, String reason, ActorContext actor) {
-        InboxEventEntity entity = inboxRepository.findById(inboxId)
+        InboxEventEntity entity = inboxRepository.findByIdForUpdate(inboxId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "Inbox / DLQ event not found"));
-        if (entity.getStatus() == InboxStatus.PROCESSED) {
-            throw new BusinessException(ErrorCode.CONFLICT, "Unrestricted replay blocked: inbox event is already PROCESSED");
+        if (entity.getStatus() != InboxStatus.DEAD_LETTERED) {
+            throw new BusinessException(ErrorCode.CONFLICT, "Inbox event is not dead-lettered");
         }
         assertSagaAllowsReplay(entity.getSagaId());
 
@@ -205,9 +219,9 @@ public class EventMonitorService {
                 .setHeader(MessagingTopology.HEADER_SAGA_ID, entity.getSagaId() != null ? entity.getSagaId().toString() : "")
                 .setHeader(MessagingTopology.HEADER_RETRY_COUNT, 0)
                 .build();
-        rabbitTemplate.send(MessagingTopology.EXCHANGE_EVENTS, routingKey, message);
+        confirmReplay(rabbitTemplate, entity, routingKey, message);
 
-        if (entity.getSagaId() != null) {
+        if (entity.getSagaId() != null && sagaRepository.existsById(entity.getSagaId())) {
             historyRepository.save(SagaHistory.record(
                     entity.getSagaId(), "DLQ_REPLAY", "INBOX_REPLAYED",
                     entity.getEventId(), entity.getEventType(),
@@ -229,10 +243,34 @@ public class EventMonitorService {
     }
 
     private static String resolveOrderSagaRoutingKey(String eventType) {
+        if (EventTypes.SYSTEM_INCIDENT_REPORTED.equals(eventType)) {
+            return MessagingTopology.RK_INCIDENT_REPORTED;
+        }
         if (eventType != null && eventType.startsWith("inventory.")) {
             return "inventory.reply.replayed";
         }
         return "payment.event.replayed";
+    }
+
+    private void confirmReplay(RabbitTemplate rabbitTemplate, InboxEventEntity entity, String routingKey, Message message) {
+        try {
+            EventSensitiveDataGuard.assertSafePayload(entity.getPayloadJson());
+        } catch (IllegalArgumentException ex) {
+            throw new BusinessException(ErrorCode.CONFLICT, "Inbox event failed sensitive data validation");
+        }
+        CorrelationData confirmation = new CorrelationData(UUID.randomUUID().toString());
+        try {
+            rabbitTemplate.send(MessagingTopology.EXCHANGE_EVENTS, routingKey, message, confirmation);
+            if (confirmation.getFuture().get(publishConfirmTimeoutMs, TimeUnit.MILLISECONDS).isAck()
+                    && confirmation.getReturned() == null) {
+                return;
+            }
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+        } catch (ExecutionException | TimeoutException | org.springframework.amqp.AmqpException ex) {
+            // The inbox transaction rolls back, keeping the source replayable.
+        }
+        throw new BusinessException(ErrorCode.DOWNSTREAM_UNAVAILABLE, "RabbitMQ could not confirm DLQ replay");
     }
 
     private static SagaSummaryItem toSagaSummary(SagaInstance s) {

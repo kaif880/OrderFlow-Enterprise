@@ -52,6 +52,7 @@ public final class MessagingTopology {
 
     // Notification events
     public static final String RK_NOTIF_ORDER_EVENT = "notification.order.event";
+    public static final String RK_INCIDENT_REPORTED = "incident.system.reported";
 
     // Binding patterns
     public static final String BIND_ALL_INVENTORY_COMMANDS = "order.command.inventory.*";
@@ -59,6 +60,7 @@ public final class MessagingTopology {
     public static final String BIND_ALL_INVENTORY_REPLIES = "inventory.reply.*";
     public static final String BIND_ALL_PAYMENT_EVENTS = "payment.event.*";
     public static final String BIND_ALL_NOTIFICATIONS = "notification.#";
+    public static final String BIND_ALL_INCIDENTS = "incident.#";
 
     // AMQP Message Headers
     public static final String HEADER_RETRY_COUNT = "x-orderflow-retry-count";

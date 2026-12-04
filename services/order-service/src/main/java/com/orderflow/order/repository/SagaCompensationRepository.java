@@ -19,11 +19,20 @@ public interface SagaCompensationRepository extends JpaRepository<SagaCompensati
 
     long countByStatusIn(List<SagaCompensationStatus> statuses);
 
+    @Query("SELECT s.orderId FROM SagaCompensation c JOIN SagaInstance s ON s.id = c.sagaId WHERE c.id = :id")
+    Optional<UUID> findOrderId(@Param("id") UUID id);
+
     @Query("""
-            SELECT c FROM SagaCompensation c
+            SELECT c.id AS id, s.orderId AS orderId FROM SagaCompensation c
+            JOIN SagaInstance s ON s.id = c.sagaId
             WHERE c.status IN ('PENDING', 'DISPATCHED', 'FAILED_RETRYABLE')
               AND (c.nextRetryAt IS NULL OR c.nextRetryAt <= :now)
-            ORDER BY c.createdAt ASC
+            ORDER BY s.orderId, c.id
             """)
-    List<SagaCompensation> findDueCompensations(@Param("now") Instant now);
+    List<DueCompensation> findDueCompensations(@Param("now") Instant now);
+
+    interface DueCompensation {
+        UUID getId();
+        UUID getOrderId();
+    }
 }

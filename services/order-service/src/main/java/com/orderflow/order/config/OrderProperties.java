@@ -13,6 +13,7 @@ public class OrderProperties {
     private boolean reconciliationEnabled = true;
     private long reconciliationIntervalMs = 30000;
     private long paymentPendingStaleSeconds = 60;
+    private long stuckSagaThresholdSeconds = 120;
     private boolean asyncSagaEnabled = false;
     private InventoryClientProperties inventory = new InventoryClientProperties();
     private PaymentClientProperties payment = new PaymentClientProperties();
@@ -30,6 +31,8 @@ public class OrderProperties {
     public void setReconciliationIntervalMs(long reconciliationIntervalMs) { this.reconciliationIntervalMs = reconciliationIntervalMs; }
     public long getPaymentPendingStaleSeconds() { return paymentPendingStaleSeconds; }
     public void setPaymentPendingStaleSeconds(long paymentPendingStaleSeconds) { this.paymentPendingStaleSeconds = paymentPendingStaleSeconds; }
+    public long getStuckSagaThresholdSeconds() { return stuckSagaThresholdSeconds; }
+    public void setStuckSagaThresholdSeconds(long stuckSagaThresholdSeconds) { this.stuckSagaThresholdSeconds = stuckSagaThresholdSeconds; }
     public boolean isAsyncSagaEnabled() { return asyncSagaEnabled; }
     public void setAsyncSagaEnabled(boolean asyncSagaEnabled) { this.asyncSagaEnabled = asyncSagaEnabled; }
     public InventoryClientProperties getInventory() { return inventory; }

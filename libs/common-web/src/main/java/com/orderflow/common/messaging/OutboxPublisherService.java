@@ -1,6 +1,7 @@
 package com.orderflow.common.messaging;
 
 import com.orderflow.common.contract.events.EventSensitiveDataGuard;
+import com.orderflow.common.contract.events.EventTypes;
 import com.orderflow.common.contract.events.MessagingTopology;
 import jakarta.persistence.EntityManager;
 import org.slf4j.Logger;
@@ -11,16 +12,13 @@ import org.springframework.amqp.core.MessageDeliveryMode;
 import org.springframework.amqp.core.MessageProperties;
 import org.springframework.amqp.rabbit.connection.CorrelationData;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -37,7 +35,7 @@ public class OutboxPublisherService {
     private final TransactionTemplate transactionTemplate;
     private final RabbitTemplate rabbitTemplate;
     private final MessagingProperties properties;
-    private final Map<String, String> unroutableReturns = new ConcurrentHashMap<>();
+    private final MessagingFailureCallback failureCallback;
 
     public OutboxPublisherService(
             OutboxEventRepository repository,
@@ -46,17 +44,23 @@ public class OutboxPublisherService {
             RabbitTemplate rabbitTemplate,
             MessagingProperties properties
     ) {
+        this(repository, entityManager, transactionTemplate, rabbitTemplate, properties, null);
+    }
+
+    public OutboxPublisherService(
+            OutboxEventRepository repository,
+            EntityManager entityManager,
+            TransactionTemplate transactionTemplate,
+            RabbitTemplate rabbitTemplate,
+            MessagingProperties properties,
+            MessagingFailureCallback failureCallback
+    ) {
         this.repository = repository;
         this.entityManager = entityManager;
         this.transactionTemplate = transactionTemplate;
         this.rabbitTemplate = rabbitTemplate;
         this.properties = properties;
-        this.rabbitTemplate.setReturnsCallback(returned -> {
-            String eventId = returned.getMessage().getMessageProperties().getHeader(MessagingTopology.HEADER_EVENT_ID);
-            if (eventId != null) {
-                unroutableReturns.put(eventId, returned.getReplyCode() + " " + returned.getReplyText());
-            }
-        });
+        this.failureCallback = failureCallback;
     }
 
     @Scheduled(fixedDelayString = "${orderflow.messaging.outbox-poll-interval-ms:1500}")
@@ -68,77 +72,80 @@ public class OutboxPublisherService {
     }
 
     public int publishDueEvents() {
-        List<ClaimedOutboxEvent> claimed = claimBatch();
         int publishedCount = 0;
-        for (ClaimedOutboxEvent item : claimed) {
+        for (int index = 0; index < properties.getOutboxBatchSize(); index++) {
+            OutboxEventEntity item = claimNext();
+            if (item == null) {
+                break;
+            }
+            if (item.getStatus() == OutboxStatus.FAILED_TERMINAL) {
+                reportFailure(item, item.getLastError());
+                continue;
+            }
             try {
                 publishSingle(item);
-                markPublished(item.id());
-                publishedCount++;
             } catch (Exception ex) {
                 log.warn("Outbox publish failed [eventId={}, type={}, routingKey={}]: {}",
-                        item.eventId(), item.eventType(), item.routingKey(), ex.getMessage());
-                markFailed(item.id(), ex.getMessage());
+                        item.getEventId(), item.getEventType(), item.getRoutingKey(), ex.getClass().getSimpleName());
+                String error = ex instanceof IllegalArgumentException ? "Event rejected by sensitive data guard" : ex.getMessage();
+                OutboxEventEntity updated = completeClaim(item, error != null ? error : ex.getClass().getSimpleName());
+                if (updated != null && (updated.getStatus() == OutboxStatus.FAILED_TERMINAL || updated.getAttemptCount() >= 2)) {
+                    reportFailure(updated, updated.getLastError());
+                }
+                continue;
+            }
+            if (completeClaim(item, null) != null) {
+                publishedCount++;
             }
         }
         return publishedCount;
     }
 
     @SuppressWarnings("unchecked")
-    private List<ClaimedOutboxEvent> claimBatch() {
+    private OutboxEventEntity claimNext() {
         return transactionTemplate.execute(status -> {
             Instant now = Instant.now();
-            Instant lockExpiry = now.plusSeconds(properties.getOutboxLeaseSeconds());
-            List<OutboxEventEntity> entities;
-            try {
-                entities = entityManager.createNativeQuery("""
+            List<OutboxEventEntity> entities = entityManager.createNativeQuery("""
                         SELECT * FROM outbox_events
                         WHERE (status IN ('PENDING', 'FAILED_RETRYABLE') AND (next_retry_at IS NULL OR next_retry_at <= :now))
                            OR (status = 'IN_PROGRESS' AND locked_until IS NOT NULL AND locked_until <= :now)
-                        ORDER BY created_at ASC
+                        ORDER BY created_at, id
+                        LIMIT 1
                         FOR UPDATE SKIP LOCKED
-                        LIMIT :batchSize
                         """, OutboxEventEntity.class)
                         .setParameter("now", now)
-                        .setParameter("batchSize", properties.getOutboxBatchSize())
                         .getResultList();
-            } catch (Exception fallback) {
-                entities = repository.findDueEvents(now, PageRequest.of(0, properties.getOutboxBatchSize()));
+            if (entities.isEmpty()) {
+                return null;
             }
-            for (OutboxEventEntity e : entities) {
-                e.markInProgress(lockExpiry);
+            OutboxEventEntity event = entities.getFirst();
+            if (event.getAttemptCount() >= event.getMaxAttempts()) {
+                event.markRetryableFailure("Publish lease expired after the final attempt", properties.getOutboxRetryBackoffSeconds());
+            } else {
+                event.markInProgress(now.plusSeconds(properties.getOutboxLeaseSeconds()));
             }
-            repository.saveAll(entities);
-            return entities.stream()
-                    .map(e -> new ClaimedOutboxEvent(
-                            e.getId(), e.getEventId(), e.getEventType(), e.getSchemaVersion(),
-                            e.getExchangeName(), e.getRoutingKey(), e.getSagaId(),
-                            e.getCorrelationId(), e.getPayloadJson()
-                    ))
-                    .toList();
+            return repository.saveAndFlush(event);
         });
     }
 
-    private void publishSingle(ClaimedOutboxEvent item) throws Exception {
-        EventSensitiveDataGuard.assertSafePayload(item.payloadJson());
-        String eventIdStr = item.eventId().toString();
-        unroutableReturns.remove(eventIdStr);
-
-        CorrelationData correlationData = new CorrelationData(eventIdStr);
-        Message message = MessageBuilder.withBody(item.payloadJson().getBytes(StandardCharsets.UTF_8))
+    private void publishSingle(OutboxEventEntity item) throws Exception {
+        EventSensitiveDataGuard.assertSafePayload(item.getPayloadJson());
+        String eventIdStr = item.getEventId().toString();
+        CorrelationData correlationData = new CorrelationData(UUID.randomUUID().toString());
+        Message message = MessageBuilder.withBody(item.getPayloadJson().getBytes(StandardCharsets.UTF_8))
                 .setContentType(MessageProperties.CONTENT_TYPE_JSON)
                 .setDeliveryMode(MessageDeliveryMode.PERSISTENT)
                 .setMessageId(eventIdStr)
-                .setCorrelationId(item.correlationId())
+                .setCorrelationId(item.getCorrelationId())
                 .setHeader(MessagingTopology.HEADER_EVENT_ID, eventIdStr)
-                .setHeader(MessagingTopology.HEADER_EVENT_TYPE, item.eventType())
-                .setHeader(MessagingTopology.HEADER_SCHEMA_VERSION, item.schemaVersion())
-                .setHeader(MessagingTopology.HEADER_CORRELATION_ID, item.correlationId())
-                .setHeader(MessagingTopology.HEADER_SAGA_ID, item.sagaId() != null ? item.sagaId().toString() : "")
+                .setHeader(MessagingTopology.HEADER_EVENT_TYPE, item.getEventType())
+                .setHeader(MessagingTopology.HEADER_SCHEMA_VERSION, item.getSchemaVersion())
+                .setHeader(MessagingTopology.HEADER_CORRELATION_ID, item.getCorrelationId())
+                .setHeader(MessagingTopology.HEADER_SAGA_ID, item.getSagaId() != null ? item.getSagaId().toString() : "")
                 .setHeader(MessagingTopology.HEADER_RETRY_COUNT, 0)
                 .build();
 
-        rabbitTemplate.send(item.exchangeName(), item.routingKey(), message, correlationData);
+        rabbitTemplate.send(item.getExchangeName(), item.getRoutingKey(), message, correlationData);
 
         CorrelationData.Confirm confirm = correlationData.getFuture()
                 .get(properties.getPublishConfirmTimeoutMs(), TimeUnit.MILLISECONDS);
@@ -146,40 +153,35 @@ public class OutboxPublisherService {
             String reason = confirm != null ? confirm.getReason() : "No broker confirm received";
             throw new IllegalStateException("RabbitMQ publisher confirm NACK: " + reason);
         }
-        String returnedError = unroutableReturns.remove(eventIdStr);
-        if (returnedError != null) {
-            throw new IllegalStateException("RabbitMQ returned unroutable message: " + returnedError);
+        if (correlationData.getReturned() != null) {
+            throw new IllegalStateException("RabbitMQ returned unroutable message: " + correlationData.getReturned().getReplyText());
         }
     }
 
-    private void markPublished(UUID id) {
-        transactionTemplate.executeWithoutResult(status ->
-                repository.findById(id).ifPresent(e -> {
-                    e.markPublished();
-                    repository.save(e);
-                })
-        );
+    private OutboxEventEntity completeClaim(OutboxEventEntity claim, String error) {
+        return transactionTemplate.execute(status -> repository.findByIdForUpdate(claim.getId())
+                .filter(row -> row.getStatus() == OutboxStatus.IN_PROGRESS && row.getVersion() == claim.getVersion())
+                .map(row -> {
+                    if (error == null) {
+                        row.markPublished();
+                    } else {
+                        row.markRetryableFailure(error, properties.getOutboxRetryBackoffSeconds());
+                    }
+                    return repository.save(row);
+                }).orElse(null));
     }
 
-    private void markFailed(UUID id, String error) {
-        transactionTemplate.executeWithoutResult(status ->
-                repository.findById(id).ifPresent(e -> {
-                    e.markRetryableFailure(error, properties.getOutboxRetryBackoffSeconds());
-                    repository.save(e);
-                })
-        );
-    }
-
-    private record ClaimedOutboxEvent(
-            UUID id,
-            UUID eventId,
-            String eventType,
-            int schemaVersion,
-            String exchangeName,
-            String routingKey,
-            UUID sagaId,
-            String correlationId,
-            String payloadJson
-    ) {
+    private void reportFailure(OutboxEventEntity item, String error) {
+        if (failureCallback == null || EventTypes.SYSTEM_INCIDENT_REPORTED.equals(item.getEventType())) {
+            return;
+        }
+        boolean terminal = item.getStatus() == OutboxStatus.FAILED_TERMINAL;
+        try {
+            failureCallback.onFailure(terminal ? "OUTBOX_EXHAUSTED" : "BROKER_OUTAGE", terminal ? "CRITICAL" : "HIGH",
+                    properties.getServiceName(), item.getSagaId(), item.getAggregateId(), item.getCorrelationId(),
+                    item.getId(), item.getEventId(), item.getAttemptCount(), error);
+        } catch (RuntimeException ex) {
+            log.warn("Unable to record outbox incident [eventId={}]: {}", item.getEventId(), ex.getClass().getSimpleName());
+        }
     }
 }
