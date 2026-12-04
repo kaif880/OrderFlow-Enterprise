@@ -43,6 +43,6 @@ class OrderPostgresContainerSmokeTest {
                 .load();
         MigrateResult result = flyway.migrate();
         assertThat(result.success).isTrue();
-        assertThat(result.migrationsExecuted).isEqualTo(3);
+        assertThat(result.migrationsExecuted).isEqualTo(4);
     }
 }

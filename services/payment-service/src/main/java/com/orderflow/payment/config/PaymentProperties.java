@@ -12,6 +12,7 @@ public class PaymentProperties {
     private long intentRetryBackoffSeconds = 10;
     private int syncMaxAttempts = 2;
     private long syncRetryDelayMs = 120;
+    private boolean asyncConfirmationEnabled = false;
     private SimulationProperties simulation = new SimulationProperties();
     private OrderClientProperties order = new OrderClientProperties();
     private ServiceAuthProperties serviceAuth = new ServiceAuthProperties();
@@ -30,6 +31,8 @@ public class PaymentProperties {
     public void setSyncMaxAttempts(int syncMaxAttempts) { this.syncMaxAttempts = syncMaxAttempts; }
     public long getSyncRetryDelayMs() { return syncRetryDelayMs; }
     public void setSyncRetryDelayMs(long syncRetryDelayMs) { this.syncRetryDelayMs = syncRetryDelayMs; }
+    public boolean isAsyncConfirmationEnabled() { return asyncConfirmationEnabled; }
+    public void setAsyncConfirmationEnabled(boolean asyncConfirmationEnabled) { this.asyncConfirmationEnabled = asyncConfirmationEnabled; }
     public SimulationProperties getSimulation() { return simulation; }
     public void setSimulation(SimulationProperties simulation) { this.simulation = simulation; }
     public OrderClientProperties getOrder() { return order; }

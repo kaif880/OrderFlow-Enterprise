@@ -18,6 +18,7 @@ export const INVENTORY_MUTATION_ROLES: RoleName[] = ['ADMIN', 'INVENTORY_MANAGER
 export const RESERVATION_MUTATION_ROLES: RoleName[] = ['ADMIN', 'INVENTORY_MANAGER', 'OPERATIONS_MANAGER'];
 export const ORDER_MUTATION_ROLES: RoleName[] = ['ADMIN', 'OPERATIONS_MANAGER'];
 export const PAYMENT_MUTATION_ROLES: RoleName[] = ['ADMIN', 'FINANCE_MANAGER'];
+export const EVENT_REPLAY_ROLES: RoleName[] = ['ADMIN', 'OPERATIONS_MANAGER'];
 
 export function hasAllowedRole(userRoles: string[] | undefined, allowedRoles?: RoleName[]): boolean {
   if (!allowedRoles || allowedRoles.length === 0) {
@@ -43,4 +44,8 @@ export function canMutateOrders(userRoles: string[] | undefined): boolean {
 
 export function canMutatePayments(userRoles: string[] | undefined): boolean {
   return hasAllowedRole(userRoles, PAYMENT_MUTATION_ROLES);
+}
+
+export function canReplayEvents(userRoles: string[] | undefined): boolean {
+  return hasAllowedRole(userRoles, EVENT_REPLAY_ROLES);
 }

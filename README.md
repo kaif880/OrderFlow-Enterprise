@@ -2,7 +2,7 @@
 
 OrderFlow Enterprise is a production-oriented distributed microservices platform built with **Java 21**, **Spring Boot 3.4**, **Spring Cloud Gateway**, **PostgreSQL**, **Redis**, **RabbitMQ**, and a **React + TypeScript + Tailwind CSS** operational console.
 
-> **Current Stage:** Phase 5 — Enterprise Payment Processing & Transaction Recovery Complete (building on Phase 1 Foundation, Phase 2 Security, Phase 3 Inventory, and Phase 4 Orders). `payment-service` provides simulated PCI-safe payment authorization, immediate capture, idempotent retries and lost-response reconciliation, partial/full/compensating refunds bounded by `NUMERIC(19, 4)` database constraints, an immutable `payment_transactions` financial ledger, explicit 8-state payment and 14-state order synchronization machines, automatic reversal/refund compensation on partial or expired inventory confirmation, `/api/v1/payments/**` Gateway routing, and Operations Console `/payments/**` & `/transactions` workspaces (full RabbitMQ Saga orchestration deferred to Phase 6).
+> **Current Stage:** Phase 6 — Event-Driven Architecture & Distributed Saga Orchestration Complete (building on Phase 1–5). Implements durable RabbitMQ topic & dead-letter exchanges (`orderflow.events.exchange`, `orderflow.dlx.exchange`), least-privilege per-service RabbitMQ credentials, persistent `OrderSagaCoordinator` (`saga_instances`, `saga_steps`, `saga_history`, `saga_compensations`), Transactional Outbox & Idempotent Inbox across Order, Inventory, Payment, and Notification services (`FOR UPDATE SKIP LOCKED`, publisher confirms, manual consumer ACKs, bounded retries + DLQs), `notification-service` persistent simulated/in-app delivery, `/api/v1/events/**` & `/api/v1/notifications/**` Gateway routing, and the Operations Console Event Monitor (`/events/**`).
 
 ## Architecture Overview
 
@@ -47,7 +47,7 @@ flowchart LR
 | Notification Service | Spring Boot MVC, JPA, RabbitMQ | `8085` | `orderflow_notifications` |
 | PostgreSQL 16 | `postgres:16.8-alpine` | `5434` | 5 isolated DBs & roles |
 | Redis 7 | `redis:7.4.2-alpine` | `6380` | Cache & distributed locks |
-| RabbitMQ 4 | `rabbitmq:4.0.7-management-alpine` | `5673` / `15673` | Async domain events (Phase 4+) |
+| RabbitMQ 3.13 | `rabbitmq:3.13.7-management-alpine` | `5673` / `15673` | Durable async Saga & domain events |
 
 ## Repository Structure
 
@@ -58,12 +58,16 @@ orderflow-enterprise/
 │   ├── API_CONVENTIONS.md
 │   ├── ARCHITECTURE.md
 │   ├── AUTHENTICATION_FLOW.md
+│   ├── EVENT_ARCHITECTURE.md
+│   ├── EVENT_CONTRACTS.md
+│   ├── FAILURE_RECOVERY.md
 │   ├── INVENTORY_API.md
 │   ├── INVENTORY_ARCHITECTURE.md
 │   ├── LOCAL_SETUP.md
 │   ├── ORDER_API.md
 │   ├── ORDER_ARCHITECTURE.md
 │   ├── ORDER_STATE_MACHINE.md
+│   ├── OUTBOX_INBOX_PATTERN.md
 │   ├── PAYMENT_API.md
 │   ├── PAYMENT_ARCHITECTURE.md
 │   ├── PAYMENT_STATE_MACHINE.md
@@ -72,8 +76,10 @@ orderflow-enterprise/
 │   ├── PHASE_03_REPORT.md
 │   ├── PHASE_04_REPORT.md
 │   ├── PHASE_05_REPORT.md
+│   ├── PHASE_06_REPORT.md
 │   ├── RBAC_MATRIX.md
 │   ├── ROADMAP.md
+│   ├── SAGA_ORCHESTRATION.md
 │   ├── SECURITY_ARCHITECTURE.md
 │   └── STOCK_RESERVATION_FLOW.md
 ├── frontend/

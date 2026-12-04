@@ -1,6 +1,11 @@
 spring:
   application:
     name: payment-service
+  rabbitmq:
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
 
 server:
   port: ${ORDERFLOW_PAYMENT_PORT:8084}

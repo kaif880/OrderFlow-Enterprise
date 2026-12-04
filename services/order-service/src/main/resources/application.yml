@@ -1,6 +1,11 @@
 spring:
   application:
     name: order-service
+  rabbitmq:
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
 
 server:
   port: ${ORDERFLOW_ORDER_PORT:8082}

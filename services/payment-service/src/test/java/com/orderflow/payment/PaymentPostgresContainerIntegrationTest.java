@@ -178,7 +178,7 @@ class PaymentPostgresContainerIntegrationTest {
     void flywayConcurrencyPartialRefundBoundsLostResponseAndCompensationHoldOnPostgres16() throws Exception {
         Integer migrations = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM flyway_schema_history WHERE success = true", Integer.class);
-        assertThat(migrations).isEqualTo(2);
+        assertThat(migrations).isEqualTo(3);
 
         ActorContext actor = new ActorContext("fin-pg", "finance@orderflow.local");
 

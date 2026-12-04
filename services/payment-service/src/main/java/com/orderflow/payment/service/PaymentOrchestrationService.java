@@ -765,6 +765,10 @@ public class PaymentOrchestrationService {
     private void driveOrderConfirmationAndCompensation(UUID paymentId, UUID confirmAttemptId, ActorContext actor, String correlationId) {
         Payment p = paymentRepository.findById(paymentId).orElse(null);
         if (p == null) return;
+        if (paymentProperties.isAsyncConfirmationEnabled()) {
+            stateStore.recordOrderConfirmSucceeded(paymentId, confirmAttemptId, "Delegated to asynchronous Order Saga via payment.captured outbox event");
+            return;
+        }
         stateStore.markAttemptInProgress(confirmAttemptId, Instant.now().plusSeconds(30));
 
         try {

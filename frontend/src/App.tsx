@@ -7,6 +7,7 @@ import { MODULE_ALLOWED_ROLES } from './config/rbac';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { AuditLogsPage } from './pages/AuditLogsPage';
 import { DomainModulePage } from './pages/DomainModulePage';
+import { EventsWorkspacePage } from './pages/events/EventsWorkspacePage';
 import { InventoryWorkspacePage } from './pages/inventory/InventoryWorkspacePage';
 import { LoginPage } from './pages/LoginPage';
 import { OrdersWorkspacePage } from './pages/orders/OrdersWorkspacePage';
@@ -88,6 +89,7 @@ function AuthenticatedDashboardRoutes() {
       item.id !== 'warehouses' &&
       item.id !== 'payments' &&
       item.id !== 'transactions' &&
+      item.id !== 'events' &&
       item.id !== 'settings' &&
       item.id !== 'users-roles' &&
       item.id !== 'audit-logs'
@@ -164,6 +166,14 @@ function AuthenticatedDashboardRoutes() {
                   element={
                     <ProtectedRoute allowedRoles={MODULE_ALLOWED_ROLES.transactions}>
                       <TransactionsPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/events/*"
+                  element={
+                    <ProtectedRoute allowedRoles={MODULE_ALLOWED_ROLES.events}>
+                      <EventsWorkspacePage />
                     </ProtectedRoute>
                   }
                 />

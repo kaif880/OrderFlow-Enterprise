@@ -34,7 +34,7 @@ orderflow:
     id: notification-service
     display-name: Notification Service
     version: 0.1.0-SNAPSHOT
-    phase: Phase 2 - Authentication and Security
+    phase: Phase 6 - Event-Driven Notifications & Saga Delivery
     description: Event-driven operational notifications, delivery auditing, and DLQ handling service
     infrastructure-mode: CONFIGURED_ENV
     capabilities:
@@ -42,6 +42,8 @@ orderflow:
       - openapi-spec
       - correlation-tracing
       - rs256-jwt-resource-server
+      - event-driven-notifications
+      - simulated-email-delivery
   security:
     jwt:
       enabled: true

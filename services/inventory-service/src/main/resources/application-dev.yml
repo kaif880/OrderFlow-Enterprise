@@ -19,9 +19,14 @@ spring:
     host: ${ORDERFLOW_RABBITMQ_HOST:localhost}
     port: ${ORDERFLOW_RABBITMQ_AMQP_PORT:5673}
     virtual-host: ${ORDERFLOW_RABBITMQ_VHOST:orderflow}
-    username: ${ORDERFLOW_RABBITMQ_USER:orderflow_broker}
-    password: ${ORDERFLOW_RABBITMQ_PASSWORD}
+    username: ${ORDERFLOW_INVENTORY_RABBIT_USER:${ORDERFLOW_RABBITMQ_USER:orderflow_broker}}
+    password: ${ORDERFLOW_INVENTORY_RABBIT_PASSWORD:${ORDERFLOW_RABBITMQ_PASSWORD}}
 
 orderflow:
   service:
     infrastructure-mode: DEV_DOCKER_INFRA
+  messaging:
+    enabled: true
+    publisher-enabled: true
+    declare-all-queues: false
+    service-name: inventory-service

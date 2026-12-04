@@ -240,7 +240,7 @@ class OrderPostgresContainerIntegrationTest {
     void flywayConcurrencyLostHttpResponseCompensationAndSearchHoldOnPostgres16() throws Exception {
         Integer migrations = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM flyway_schema_history WHERE success = true", Integer.class);
-        assertThat(migrations).isEqualTo(3);
+        assertThat(migrations).isEqualTo(4);
 
         Customer customer = customerRepository.saveAndFlush(new Customer(
                 "CUST-PG-01", "PostgreSQL Verified Buyer", "pg.buyer@acme.local",

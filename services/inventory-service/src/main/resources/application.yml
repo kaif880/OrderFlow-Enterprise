@@ -1,6 +1,11 @@
 spring:
   application:
     name: inventory-service
+  rabbitmq:
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
 
 server:
   port: ${ORDERFLOW_INVENTORY_PORT:8083}

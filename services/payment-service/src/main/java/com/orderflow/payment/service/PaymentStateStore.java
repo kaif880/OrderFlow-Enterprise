@@ -2,6 +2,11 @@ package com.orderflow.payment.service;
 
 import com.orderflow.common.contract.BusinessException;
 import com.orderflow.common.contract.ErrorCode;
+import com.orderflow.common.contract.events.EventTypes;
+import com.orderflow.common.contract.events.MessagingTopology;
+import com.orderflow.common.contract.events.OrderFlowEventEnvelope;
+import com.orderflow.common.contract.events.SagaEventPayloads.PaymentEventPayload;
+import com.orderflow.common.messaging.OutboxEventRecorder;
 import com.orderflow.payment.client.OrderClient.OrderPaymentContext;
 import com.orderflow.payment.domain.Payment;
 import com.orderflow.payment.domain.PaymentAttempt;
@@ -29,6 +34,7 @@ import com.orderflow.payment.repository.PaymentRepository;
 import com.orderflow.payment.repository.PaymentStatusHistoryRepository;
 import com.orderflow.payment.repository.PaymentTransactionRepository;
 import com.orderflow.payment.repository.RefundRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -57,6 +63,9 @@ public class PaymentStateStore {
     private final RefundRepository refundRepository;
     private final PaymentIdempotencyKeyRepository idempotencyKeyRepository;
     private final PaymentStatusHistoryRepository historyRepository;
+
+    @Autowired(required = false)
+    private OutboxEventRecorder outboxRecorder;
 
     public PaymentStateStore(
             PaymentRepository paymentRepository,
@@ -216,6 +225,8 @@ public class PaymentStateStore {
                 "Simulated authorization approved (" + res.providerTransactionRef() + ")",
                 actor.userId(), actor.email(), correlationId
         ));
+        recordPaymentOutbox(p, EventTypes.PAYMENT_AUTHORIZED, MessagingTopology.RK_PAY_EVENT_AUTHORIZED,
+                res.providerTransactionRef(), null, null, false, actor, correlationId);
     }
 
     @Transactional
@@ -247,6 +258,8 @@ public class PaymentStateStore {
                 "Payment captured (" + res.providerTransactionRef() + "); initiating order inventory confirmation",
                 actor.userId(), actor.email(), correlationId
         ));
+        recordPaymentOutbox(p, EventTypes.PAYMENT_CAPTURED, MessagingTopology.RK_PAY_EVENT_CAPTURED,
+                res.providerTransactionRef(), null, null, false, actor, correlationId);
         return findOrCreateOrderConfirmAttempt(p, actor, correlationId);
     }
 
@@ -323,6 +336,8 @@ public class PaymentStateStore {
             historyRepository.save(new PaymentStatusHistory(
                     p, prev, PaymentStatus.FAILED, message, actor.userId(), actor.email(), correlationId
             ));
+            recordPaymentOutbox(p, EventTypes.PAYMENT_FAILED, MessagingTopology.RK_PAY_EVENT_FAILED,
+                    null, errCode, message, false, actor, correlationId);
         }
     }
 
@@ -485,6 +500,8 @@ public class PaymentStateStore {
         historyRepository.save(new PaymentStatusHistory(
                 p, prev, PaymentStatus.VOIDED, reason, actor.userId(), actor.email(), correlationId
         ));
+        recordPaymentOutbox(p, EventTypes.PAYMENT_VOIDED, MessagingTopology.RK_PAY_EVENT_VOIDED,
+                voidRes.providerTransactionRef(), null, reason, false, actor, correlationId);
     }
 
     @Transactional
@@ -683,6 +700,8 @@ public class PaymentStateStore {
                 (compensation ? "Compensating refund completed: " : "Refund settled: ") + refund.getAmount() + " " + p.getCurrency(),
                 actor.userId(), actor.email(), correlationId
         ));
+        recordPaymentOutbox(p, EventTypes.PAYMENT_REFUNDED, MessagingTopology.RK_PAY_EVENT_REFUNDED,
+                res.providerTransactionRef(), null, refund.getReason(), compensation, actor, correlationId);
         return p;
     }
 
@@ -728,5 +747,48 @@ public class PaymentStateStore {
     private static String newRefundNumber() {
         return "REF-" + NUM_DATE.format(Instant.now()) + "-"
                 + UUID.randomUUID().toString().substring(0, 8).toUpperCase(Locale.ROOT);
+    }
+
+    private void recordPaymentOutbox(
+            Payment p,
+            String eventType,
+            String routingKey,
+            String providerRef,
+            String failureCode,
+            String failureReason,
+            boolean compensationRefund,
+            ActorContext actor,
+            String correlationId
+    ) {
+        if (outboxRecorder == null) {
+            return;
+        }
+        String corr = (correlationId != null && !correlationId.isBlank()) ? correlationId : p.getCorrelationId();
+        OrderFlowEventEnvelope<PaymentEventPayload> env = outboxRecorder.newEnvelope(
+                eventType,
+                corr,
+                null,
+                null,
+                p.getOrderId().toString(),
+                new PaymentEventPayload(
+                        null,
+                        p.getOrderId(),
+                        p.getOrderNumber(),
+                        p.getId(),
+                        p.getPaymentNumber(),
+                        p.getStatus().name(),
+                        p.getAmount(),
+                        p.getCapturedAmount(),
+                        p.getRefundedAmount(),
+                        p.getCurrency(),
+                        providerRef,
+                        failureCode,
+                        failureReason,
+                        compensationRefund,
+                        actor != null ? actor.userId() : null,
+                        actor != null ? actor.email() : null
+                )
+        );
+        outboxRecorder.record(MessagingTopology.EXCHANGE_EVENTS, routingKey, "PAYMENT", env);
     }
 }

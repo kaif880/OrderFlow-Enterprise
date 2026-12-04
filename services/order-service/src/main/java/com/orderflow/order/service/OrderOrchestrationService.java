@@ -41,6 +41,7 @@ import com.orderflow.order.service.OrderStateStore.ValidatedOrderLineSpec;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -79,6 +80,9 @@ public class OrderOrchestrationService {
     private final OrderItemRepository itemRepository;
     private final CustomerRepository customerRepository;
     private final OrderOperationIntentRepository intentRepository;
+
+    @Autowired(required = false)
+    private OrderSagaCoordinator sagaCoordinator;
 
     public OrderOrchestrationService(
             OrderStateStore stateStore,
@@ -186,6 +190,11 @@ public class OrderOrchestrationService {
             return stateStore.loadOrderDetail(winner.getOrder().getId());
         }
 
+        if (orderProperties.isAsyncSagaEnabled() && sagaCoordinator != null) {
+            sagaCoordinator.initiateReserveInventorySaga(orderId, actor, correlationId);
+            return stateStore.loadOrderDetail(orderId);
+        }
+
         orchestratePendingReserveIntents(orderId, actor, correlationId);
         return stateStore.loadOrderDetail(orderId);
     }
@@ -197,6 +206,11 @@ public class OrderOrchestrationService {
         OrderDetailResponse preCheck = stateStore.loadOrderDetail(orderId);
         if (!preCheck.status().isCancellable()) {
             throw new BusinessException(ErrorCode.CONFLICT, "Order cannot be cancelled in current status " + preCheck.status());
+        }
+
+        if (orderProperties.isAsyncSagaEnabled() && sagaCoordinator != null) {
+            sagaCoordinator.initiateCancelReleaseSaga(orderId, effectiveReason, actor, correlationId);
+            return stateStore.loadOrderDetail(orderId);
         }
 
         // If any in-flight RESERVE_ITEM intent might have actually succeeded before timeout/crash,
