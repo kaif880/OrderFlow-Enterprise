@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
-    "test": "tsc -p tsconfig.test.json && node -e \"require('fs').writeFileSync('dist-test/package.json', JSON.stringify({type:'commonjs'}))\" && node --test dist-test/__tests__/rbac.test.js",
+    "test": "tsc -p tsconfig.test.json && node -e \"require('fs').writeFileSync('dist-test/package.json', JSON.stringify({type:'commonjs'}))\" && node --test dist-test/__tests__/rbac.test.js dist-test/__tests__/dashboard.test.js",
     "preview": "vite preview --port 5174 --strictPort"
   },
   "dependencies": {

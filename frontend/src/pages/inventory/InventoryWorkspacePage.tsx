@@ -16,7 +16,6 @@ import type { InventorySummaryMetrics } from '../../types/inventory';
 import { InventorySubNav } from '../../components/inventory/InventorySubNav';
 import { MetricCard } from '../../components/ui/MetricCard';
 import { PageHeader } from '../../components/ui/PageHeader';
-import { StatusBadge } from '../../components/ui/StatusBadge';
 import { CategoriesTab } from './CategoriesTab';
 import { InventoryStockTab } from './InventoryStockTab';
 import { MovementsTab } from './MovementsTab';
@@ -51,10 +50,10 @@ export function InventoryWorkspacePage() {
   return (
     <div>
       <PageHeader
-        title="Inventory Operations"
-        description="Multi-warehouse stock ledger, SKU catalog, atomic warehouse transfers, and pessimistic-locked reservation engine."
+        title="Inventory"
+        description="Manage your catalog, stock balances, reservations, and warehouse transfers."
         breadcrumbs={[{ label: 'Operations' }, { label: 'Inventory' }]}
-        badge={<StatusBadge status="ACTIVE" label="Phase 3 Live" />}
+
         actions={
           <button
             type="button"

@@ -23,8 +23,8 @@ function toQuery(params: Record<string, string | number | boolean | undefined | 
   return str ? `?${str}` : '';
 }
 
-export function fetchOrderSummary(): Promise<ApiResponse<OrderMetricsSummary>> {
-  return apiRequest<OrderMetricsSummary>('/api/v1/orders/summary');
+export function fetchOrderSummary(signal?: AbortSignal): Promise<ApiResponse<OrderMetricsSummary>> {
+  return apiRequest<OrderMetricsSummary>('/api/v1/orders/summary', { signal });
 }
 
 export function fetchOrders(params: {
@@ -37,8 +37,8 @@ export function fetchOrders(params: {
   size?: number;
   sortBy?: string;
   sortDir?: 'asc' | 'desc';
-}): Promise<ApiResponse<PageResponse<OrderSummaryRow>>> {
-  return apiRequest<PageResponse<OrderSummaryRow>>(`/api/v1/orders${toQuery(params)}`);
+}, signal?: AbortSignal): Promise<ApiResponse<PageResponse<OrderSummaryRow>>> {
+  return apiRequest<PageResponse<OrderSummaryRow>>(`/api/v1/orders${toQuery(params)}`, { signal });
 }
 
 export function fetchOrderDetail(orderId: string): Promise<ApiResponse<OrderDetailRecord>> {

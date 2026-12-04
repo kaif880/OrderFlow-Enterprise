@@ -49,13 +49,12 @@ export function AuditLogsPage() {
             { label: 'Platform & Governance' },
             { label: 'Audit Logs' },
           ]}
-          badge={<StatusBadge status="PLANNED" label="Phase 6 (Business Audit)" />}
         />
         <EmptyState
           icon={FileText}
           title="Security Audit Stream Restricted to ADMIN"
-          description="Full identity and security audit event inspection requires the ADMIN role. Business order and inventory audit streams will be added in Phase 6."
-          phaseLabel="ADMIN / Phase 6"
+          description="An administrator can review identity and security audit events. Track orders and other operational actions in their respective workspaces."
+          phaseLabel="Administrator access"
           ownerService="auth-service (:8081)"
         />
       </div>
@@ -131,7 +130,6 @@ export function AuditLogsPage() {
           { label: 'Platform & Governance' },
           { label: 'Audit Logs' },
         ]}
-        badge={<StatusBadge status="ACTIVE" label="Live Auth Audit (Phase 2)" />}
         actions={
           <button
             type="button"

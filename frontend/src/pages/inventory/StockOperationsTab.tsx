@@ -183,8 +183,9 @@ export function StockOperationsTab({ mode, onInventoryChanged }: StockOperations
       >
         <form onSubmit={handleSubmit} className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <div>
-            <label className="block text-xs font-medium text-slate-700">Active Product (SKU)</label>
+            <label htmlFor="stock-product" className="block text-xs font-medium text-slate-700">Active Product (SKU)</label>
             <select
+              id="stock-product"
               required
               disabled={!canEdit}
               value={productId}
@@ -201,10 +202,11 @@ export function StockOperationsTab({ mode, onInventoryChanged }: StockOperations
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-700">
+            <label htmlFor="stock-warehouse" className="block text-xs font-medium text-slate-700">
               {mode === 'transfer' ? 'Source Warehouse' : 'Warehouse'}
             </label>
             <select
+              id="stock-warehouse"
               required
               disabled={!canEdit}
               value={warehouseId}
@@ -256,8 +258,9 @@ export function StockOperationsTab({ mode, onInventoryChanged }: StockOperations
           )}
 
           <div>
-            <label className="block text-xs font-medium text-slate-700">Quantity</label>
+            <label htmlFor="stock-quantity" className="block text-xs font-medium text-slate-700">Quantity</label>
             <input
+              id="stock-quantity"
               required
               disabled={!canEdit}
               type="number"
@@ -280,8 +283,9 @@ export function StockOperationsTab({ mode, onInventoryChanged }: StockOperations
           </div>
 
           <div className="md:col-span-2">
-            <label className="block text-xs font-medium text-slate-700">Operational Reason</label>
+            <label htmlFor="stock-reason" className="block text-xs font-medium text-slate-700">Operational Reason</label>
             <input
+              id="stock-reason"
               required
               disabled={!canEdit}
               value={reason}

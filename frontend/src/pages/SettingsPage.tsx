@@ -1,21 +1,20 @@
+import { useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { INFRASTRUCTURE_ENDPOINTS, REGISTERED_SERVICES } from '../config/navigation';
-import { getApiBaseUrl } from '../services/platformApi';
-import type { ServiceSystemInfo } from '../types/platform';
+import { fetchGatewaySystemInfo, getApiBaseUrl } from '../services/platformApi';
+import { useResource } from '../context/useResource';
 import { Card } from '../components/ui/Card';
 import { ErrorState } from '../components/ui/ErrorState';
 import { LoadingState } from '../components/ui/LoadingState';
 import { PageHeader } from '../components/ui/PageHeader';
-import { StatusBadge } from '../components/ui/StatusBadge';
+import { ThemeControl } from '../components/ui/ThemeControl';
 
-interface SettingsPageProps {
-  gatewayInfo: ServiceSystemInfo | null;
-  loading: boolean;
-  error: string | null;
-  onRefresh: () => void;
-}
+const loadGatewayInfo = (signal: AbortSignal) => fetchGatewaySystemInfo(signal).then(({ data }) => data ?? null);
 
-export function SettingsPage({ gatewayInfo, loading, error, onRefresh }: SettingsPageProps) {
+export function SettingsPage() {
+  const [refresh, setRefresh] = useState(0);
+  const { data: gatewayInfo, loading, error } = useResource(loadGatewayInfo, refresh);
+  const onRefresh = () => setRefresh((value) => value + 1);
   const apiBase = getApiBaseUrl() || 'Vite Dev Proxy -> http://127.0.0.1:8080';
 
   return (
@@ -28,7 +27,6 @@ export function SettingsPage({ gatewayInfo, loading, error, onRefresh }: Setting
           { label: 'Platform & Governance' },
           { label: 'Settings' },
         ]}
-        badge={<StatusBadge status="ACTIVE" label="Phase 1 (Active)" />}
         actions={
           <button
             type="button"
@@ -66,7 +64,7 @@ export function SettingsPage({ gatewayInfo, loading, error, onRefresh }: Setting
           <dl className="divide-y divide-slate-200 text-sm">
             <div className="flex items-center justify-between py-2.5">
               <dt className="text-slate-500">Frontend Port</dt>
-              <dd className="font-mono text-slate-900">5174 (isolated from NexusRAG :5173)</dd>
+              <dd className="font-mono text-slate-900">5174</dd>
             </div>
             <div className="flex items-center justify-between py-2.5">
               <dt className="text-slate-500">API Gateway Target</dt>
@@ -77,10 +75,11 @@ export function SettingsPage({ gatewayInfo, loading, error, onRefresh }: Setting
               <dd className="font-mono text-slate-900">{import.meta.env.MODE}</dd>
             </div>
             <div className="flex items-center justify-between py-2.5">
-              <dt className="text-slate-500">Implementation Phase</dt>
-              <dd className="font-mono text-slate-900">Phase 1 - Project Foundation</dd>
+              <dt className="text-slate-500">Console</dt>
+              <dd className="font-mono text-slate-900">Enterprise operations</dd>
             </div>
           </dl>
+          <div className="mt-4 max-w-64"><ThemeControl /></div>
         </Card>
 
         <Card

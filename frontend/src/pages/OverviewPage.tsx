@@ -1,310 +1,192 @@
-import {
-  Activity,
-  Clock,
-  Database,
-  RefreshCw,
-  Server,
-  ShieldAlert,
-} from 'lucide-react';
-import { INFRASTRUCTURE_ENDPOINTS, REGISTERED_SERVICES } from '../config/navigation';
-import type { PlatformHealthSnapshot, ServiceHealthSummary } from '../types/platform';
-import { Card } from '../components/ui/Card';
-import { DataTable, type DataColumn } from '../components/ui/DataTable';
-import { ErrorState } from '../components/ui/ErrorState';
-import { LoadingState } from '../components/ui/LoadingState';
-import { MetricCard } from '../components/ui/MetricCard';
+import { useState, type ReactNode } from 'react';
+import { Activity, ArrowRight, Boxes, CircleAlert, PackageCheck, RefreshCw, Warehouse } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { orderStatusRows } from '../config/overviewMetrics';
+import { hasAllowedRole, MODULE_ALLOWED_ROLES } from '../config/rbac';
+import { useAuth } from '../context/AuthContext';
+import { useResource, type Resource } from '../context/useResource';
+import { fetchEventSummary } from '../services/eventMonitorApi';
+import { fetchIncidentSummary } from '../services/incidentsApi';
+import { fetchInventorySummary, fetchLowStock } from '../services/inventoryApi';
+import { fetchOrders, fetchOrderSummary } from '../services/orderApi';
+import { fetchPaymentSummary } from '../services/paymentApi';
+import { fetchPlatformHealth } from '../services/platformApi';
 import { PageHeader } from '../components/ui/PageHeader';
 import { StatusBadge } from '../components/ui/StatusBadge';
+import { OrderStatusBadge } from '../components/orders/OrderStatusBadge';
 
-interface OverviewPageProps {
-  snapshot: PlatformHealthSnapshot | null;
-  correlationId?: string;
-  loading: boolean;
-  error: string | null;
-  onRefresh: () => void;
+const count = new Intl.NumberFormat();
+const getOrders = (signal: AbortSignal) => fetchOrderSummary(signal).then(({ data }) => data ?? null);
+const getRecent = (signal: AbortSignal) => fetchOrders({ size: 6, sortBy: 'updatedAt', sortDir: 'desc' }, signal).then(({ data }) => data?.content ?? null);
+const getInventory = (signal: AbortSignal) => fetchInventorySummary(signal).then(({ data }) => data ?? null);
+const getLowStock = (signal: AbortSignal) => fetchLowStock(5, signal).then(({ data }) => data ?? null);
+const getPayments = (signal: AbortSignal) => fetchPaymentSummary(signal).then(({ data }) => data ?? null);
+const getHealth = (signal: AbortSignal) => fetchPlatformHealth(signal).then(({ data }) => data ?? null);
+
+function Panel({ title, description, link, action, children }: {
+  title: string; description: string; link?: string; action?: string; children: ReactNode;
+}) {
+  return (
+    <section className="dashboard-panel">
+      <div className="panel-heading">
+        <div><h2>{title}</h2><p>{description}</p></div>
+        {link && <Link to={link} className="text-link panel-action">{action} <ArrowRight size={14} aria-hidden="true" /></Link>}
+      </div>
+      {children}
+    </section>
+  );
 }
 
-export function OverviewPage({
-  snapshot,
-  correlationId,
-  loading,
-  error,
-  onRefresh,
-}: OverviewPageProps) {
-  const serviceColumns: DataColumn<ServiceHealthSummary>[] = [
-    {
-      key: 'service',
-      header: 'Microservice',
-      render: (row) => (
-        <div>
-          <p className="font-medium text-slate-900">{row.displayName}</p>
-          <p className="font-mono text-xs text-slate-500">{row.serviceId}</p>
-        </div>
-      ),
-    },
-    {
-      key: 'port',
-      header: 'Port',
-      render: (row) => <span className="font-mono text-xs text-slate-700">:{row.port}</span>,
-    },
-    {
-      key: 'status',
-      header: 'Live Status',
-      render: (row) => <StatusBadge status={row.status} />,
-    },
-    {
-      key: 'latency',
-      header: 'Probe Latency',
-      render: (row) => (
-        <span className="font-mono text-xs text-slate-700 tabular-nums">
-          {row.latencyMs != null ? `${row.latencyMs} ms` : '—'}
-        </span>
-      ),
-    },
-    {
-      key: 'mode',
-      header: 'Profile / Infra Mode',
-      render: (row) => (
-        <div className="space-y-0.5 text-xs">
-          <p className="font-mono text-slate-700">{row.infrastructureMode ?? 'Not reported'}</p>
-          <p className="text-slate-500">
-            {row.activeProfiles.length > 0 ? row.activeProfiles.join(', ') : 'No active profiles reported'}
-          </p>
-        </div>
-      ),
-    },
-    {
-      key: 'components',
-      header: 'Actuator / Diagnostics',
-      render: (row) => {
-        if (row.error) {
-          return <span className="font-mono text-xs text-rose-700">{row.error}</span>;
-        }
-        const entries = Object.entries(row.components);
-        if (entries.length === 0) {
-          return <span className="text-xs text-slate-500">Actuator UP</span>;
-        }
-        return (
-          <div className="flex flex-wrap gap-1">
-            {entries.map(([name, state]) => (
-              <span
-                key={name}
-                className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-[11px] text-slate-700"
-              >
-                {name}:{state}
-              </span>
-            ))}
-          </div>
-        );
-      },
-    },
-  ];
+function Result<T>({ result, children }: { result: Resource<T>; children: (data: T) => ReactNode }) {
+  if (result.data !== null) return children(result.data);
+  if (result.loading) return <div className="panel-skeleton" role="status" aria-label="Loading data"><i /><i /><i /></div>;
+  return <p className="quiet-message" role="status">Data unavailable. Use Refresh to try again.</p>;
+}
 
-  const registeredColumns: DataColumn<(typeof REGISTERED_SERVICES)[number]>[] = [
-    {
-      key: 'service',
-      header: 'Service',
-      render: (row) => (
-        <div>
-          <p className="font-medium text-slate-900">{row.displayName}</p>
-          <p className="font-mono text-xs text-slate-500">{row.serviceId}</p>
-        </div>
-      ),
-    },
-    {
-      key: 'port',
-      header: 'Port',
-      render: (row) => <span className="font-mono text-xs text-slate-700">:{row.port}</span>,
-    },
-    {
-      key: 'database',
-      header: 'Data Ownership',
-      render: (row) => <span className="font-mono text-xs text-slate-700">{row.database}</span>,
-    },
-    {
-      key: 'broker',
-      header: 'Cache / Messaging',
-      render: (row) => <span className="font-mono text-xs text-slate-700">{row.brokerUsage}</span>,
-    },
-    {
-      key: 'role',
-      header: 'Architectural Responsibility',
-      render: (row) => <span className="text-xs text-slate-600">{row.role}</span>,
-    },
-  ];
+function KPI({ title, value, foot, icon, to }: { title: string; value?: number; foot: string; icon: ReactNode; to: string }) {
+  const content = <>
+      <span className="kpi-icon">{icon}</span>
+      <span className="kpi-label">{title}</span>
+      <span className="kpi-value">{value === undefined ? '—' : count.format(value)}</span>
+      <span className="kpi-foot">{foot}</span>
+  </>;
+  return to.startsWith('#') ? <a className="dashboard-kpi" href={to}>{content}</a>
+    : <Link className="dashboard-kpi" to={to}>{content}</Link>;
+}
 
-  const healthySummaryValue = snapshot
-    ? `${snapshot.healthyServices} / ${snapshot.totalServices}`
-    : 'Unavailable';
+function PaymentPanel({ refresh }: { refresh: number }) {
+  const payments = useResource(getPayments, refresh);
+  return (
+    <Panel title="Payments & refunds" description="Counts across all payment records" link="/payments" action="View payments">
+      <Result result={payments}>{(data) => <dl className="overview-stat-list">
+        <div><dt>Payments in captured status</dt><dd>{count.format(data.capturedPaymentsCount)}</dd></div>
+        <div><dt>Refund records</dt><dd>{count.format(data.totalRefundCount)}</dd></div>
+        <div><dt>Failed payments</dt><dd>{count.format(data.failedPaymentsCount)}</dd></div>
+        <div><dt>Recoverable attempts</dt><dd>{count.format(data.recoverableAttemptCount)}</dd></div>
+      </dl>}</Result>
+    </Panel>
+  );
+}
 
-  const averageLatencyValue =
-    snapshot && snapshot.averageLatencyMs != null ? `${snapshot.averageLatencyMs} ms` : '—';
+function IncidentPanel({ refresh, canSeeEvents }: { refresh: number; canSeeEvents: boolean }) {
+  const incidents = useResource(fetchIncidentSummary, refresh);
+  return (
+    <Panel title="Incidents & exceptions" description="Active and failed operations" link="/incidents" action="View incidents">
+      <Result result={incidents}>{(data) => <dl className="overview-stat-list">
+        <div><dt>Active incidents</dt><dd>{count.format(data.openCount + data.acknowledgedCount)}</dd></div>
+        <div><dt>Critical open incidents</dt><dd>{count.format(data.criticalOpenCount)}</dd></div>
+        {canSeeEvents && <>
+          <div><dt>Failed outbox events</dt><dd>{count.format(data.failedOutboxCount)}</dd></div>
+          <div><dt>Dead-lettered events</dt><dd>{count.format(data.deadLetterInboxCount)}</dd></div>
+          <div><dt>Sagas needing intervention</dt><dd>{count.format(data.manualInterventionSagas)}</dd></div>
+        </>}
+      </dl>}</Result>
+    </Panel>
+  );
+}
 
-  const unreachableCountValue = snapshot ? String(snapshot.unreachableServices) : '—';
+function SagaPanel({ refresh }: { refresh: number }) {
+  const sagas = useResource(fetchEventSummary, refresh);
+  return <Panel title="Saga execution" description="Workflow states across all executions" link="/events" action="View Sagas">
+    <Result result={sagas}>{(data) => <dl className="overview-stat-list">
+      <div><dt>Total executions</dt><dd>{count.format(data.totalSagas)}</dd></div>
+      <div><dt>Active executions</dt><dd>{count.format(data.activeSagas)}</dd></div>
+      <div><dt>Completed</dt><dd>{count.format(data.completedSagas)}</dd></div>
+      <div><dt>Compensating or compensated</dt><dd>{count.format(data.compensatingSagas + data.compensatedSagas)}</dd></div>
+      <div><dt>Failed</dt><dd>{count.format(data.failedSagas)}</dd></div>
+    </dl>}</Result>
+  </Panel>;
+}
+
+export function OverviewPage() {
+  const { user } = useAuth();
+  const [refresh, setRefresh] = useState(0);
+  const orders = useResource(getOrders, refresh);
+  const recent = useResource(getRecent, refresh);
+  const inventory = useResource(getInventory, refresh);
+  const lowStock = useResource(getLowStock, refresh);
+  const health = useResource(getHealth, refresh);
+  const canSeeEvents = hasAllowedRole(user?.roles, MODULE_ALLOWED_ROLES.events);
+  const date = health.data?.checkedAt;
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Platform Overview"
-        description="Live operational telemetry from the OrderFlow API Gateway and downstream Spring Boot Actuator probes."
-        breadcrumbs={[{ label: 'OrderFlow Enterprise', to: '/' }, { label: 'Overview' }]}
-        badge={<StatusBadge status="ACTIVE" label="Phase 1 Foundation" />}
-        actions={
-          <button
-            type="button"
-            onClick={onRefresh}
-            disabled={loading}
-            className="inline-flex items-center gap-1.5 rounded-md bg-blue-600 px-3.5 py-2 text-xs font-medium text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-            Refresh Live Probes
-          </button>
-        }
-      />
+    <div className="overview-page">
+      <PageHeader title="Operations overview" description="Track orders, inventory, and exceptions across your operations."
+        breadcrumbs={[{ label: 'Workspace' }, { label: 'Overview' }]}
+        actions={<button className="secondary-button" type="button" onClick={() => setRefresh((value) => value + 1)}>
+          <RefreshCw size={15} aria-hidden="true" />Refresh
+        </button>} />
 
-      {/* Top Metrics Row: strictly honest live values or explicit Phase 1 boundaries */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <MetricCard
-          label="Downstream Services UP"
-          value={healthySummaryValue}
-          detail={
-            snapshot
-              ? `Gateway status: ${snapshot.gatewayStatus}`
-              : 'Requires live API Gateway on :8080'
-          }
-          icon={Server}
-          tone={
-            !snapshot
-              ? 'muted'
-              : snapshot.healthyServices === snapshot.totalServices
-                ? 'success'
-                : 'warning'
-          }
-        />
-        <MetricCard
-          label="Mean Probe Latency"
-          value={averageLatencyValue}
-          detail={
-            snapshot?.averageLatencyMs != null
-              ? 'Measured Gateway -> Actuator roundtrip'
-              : 'No reachable downstream services'
-          }
-          icon={Clock}
-          tone="default"
-        />
-        <MetricCard
-          label="Unreachable Services"
-          value={unreachableCountValue}
-          detail={
-            snapshot
-              ? 'Live TCP/HTTP probe failures'
-              : 'Start Gateway to execute health probes'
-          }
-          icon={Activity}
-          tone={snapshot && snapshot.unreachableServices > 0 ? 'warning' : 'muted'}
-        />
-        <MetricCard
-          label="Business Telemetry"
-          value="Not Provisioned"
-          detail="Orders, stock & payments begin in Phases 3–4"
-          icon={Database}
-          tone="muted"
-        />
-      </div>
+      <section className="overview-kpis" aria-label="Key operational metrics">
+        <KPI title="Total orders" value={orders.data?.totalOrders} foot={orders.data ? `${count.format(orders.data.awaitingPaymentCount)} awaiting payment` : 'Order summary'} icon={<PackageCheck size={18} aria-hidden="true" />} to="/orders" />
+        <KPI title="Available stock" value={inventory.data?.totalAvailable} foot="Units across warehouses" icon={<Boxes size={18} aria-hidden="true" />} to="/inventory" />
+        <KPI title="Low-stock products" value={inventory.data?.lowStockProducts} foot={inventory.data ? `${count.format(inventory.data.outOfStockProducts)} out of stock` : 'Inventory alerts'} icon={<Warehouse size={18} aria-hidden="true" />} to="/inventory" />
+        <KPI title="Healthy services" value={health.data?.healthyServices} foot={health.data ? `Of ${health.data.totalServices} downstream services` : 'Latest platform check'} icon={<Activity size={18} aria-hidden="true" />} to="#service-health" />
+      </section>
 
-      {loading && !snapshot && <LoadingState />}
+      <div className="overview-grid">
+        <div className="overview-column">
+        <Panel title="Order status" description="Orders by current workflow state · count" link="/orders" action="View orders">
+          <Result result={orders}>{(data) => {
+            const segments = orderStatusRows(data);
+            const scale = Math.max(1, ...segments.map((segment) => segment.count));
+            if (segments.length === 0) return <p className="quiet-message">Order status will appear when orders are created.</p>;
+            return <ul className="order-chart" aria-label="Order status distribution">
+              {segments.map(({ label, count: value, tone }) => (
+                <li key={label}>
+                  <span>{label}</span>
+                  <span className="chart-track" aria-hidden="true"><span className={`chart-bar chart-bar--${tone}`} style={{ width: `${value / scale * 100}%` }} /></span>
+                  <strong>{count.format(value)}</strong>
+                </li>
+              ))}
+            </ul>;
+          }}</Result>
+        </Panel>
 
-      {error && (
-        <ErrorState
-          title="Live API Gateway Probe Unavailable"
-          message={error}
-          hint="Start the Gateway with: ./mvnw.cmd -pl gateway spring-boot:run -Dspring-boot.run.profiles=standalone"
-          onRetry={onRefresh}
-        />
-      )}
+        <Panel title="Recent activity" description="Most recently updated orders" link="/orders" action="View orders">
+          <Result result={recent}>{(items) => items.length === 0 ? <p className="quiet-message">No order activity yet.</p> :
+            <div className="recent-orders">
+              {items.map((order) => (
+                <Link className="recent-order" to={`/orders/${order.id}`} key={order.id}>
+                  <span><strong>{order.orderNumber}</strong><small>{order.customerName}</small></span>
+                  <OrderStatusBadge status={order.status} />
+                  <time dateTime={order.updatedAt}>{new Date(order.updatedAt).toLocaleDateString()}</time>
+                </Link>
+              ))}
+            </div>}</Result>
+        </Panel>
 
-      {snapshot && (
-        <Card
-          title="Live Downstream Microservice Health Matrix"
-          subtitle="Real-time responses aggregated by GET /api/v1/platform/services-health"
-          action={
-            correlationId ? (
-              <span className="rounded border border-slate-200 bg-slate-50 px-2 py-1 font-mono text-[11px] text-slate-600">
-                corr: {correlationId}
-              </span>
-            ) : undefined
-          }
-        >
-          <DataTable
-            columns={serviceColumns}
-            rows={snapshot.services}
-            getRowKey={(row) => row.serviceId}
-            emptyMessage="No downstream services configured in API Gateway."
-          />
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-md border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-600">
-            <span>{snapshot.note}</span>
-            <span className="font-mono text-slate-500">
-              Checked: {new Date(snapshot.checkedAt).toLocaleString()}
-            </span>
-          </div>
-        </Card>
-      )}
+        </div>
+        <div className="overview-column">
+        <div id="service-health">
+          <Panel title="Service health" description={date ? `Checked at ${new Date(date).toLocaleTimeString()}` : 'Latest Gateway probes'}>
+            <Result result={health}>{(data) => <ul className="overview-health">
+              <li><span>API Gateway</span><StatusBadge status={data.gatewayStatus} /></li>
+              {data.services.map((service) => <li key={service.serviceId}>
+                <span title={service.error ?? undefined}>{service.displayName}</span>
+                <span className="flex flex-wrap justify-end items-center gap-2">
+                  {service.latencyMs != null && <span className="muted text-xs">{service.latencyMs} ms</span>}
+                  <StatusBadge status={service.status} />
+                </span>
+              </li>)}
+            </ul>}</Result>
+          </Panel>
+        </div>
 
-      {/* Honest Business Data Notice */}
-      <div className="rounded-lg border border-blue-200 bg-blue-50/60 p-4">
-        <div className="flex items-start gap-3">
-          <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-blue-600" strokeWidth={1.75} />
-          <div className="space-y-1 text-sm">
-            <p className="font-semibold text-slate-900">
-              Business Domain Metrics Are Intentionally Disabled in Phase 1
-            </p>
-            <p className="text-slate-700">
-              Order volume, warehouse reservation throughput, payment authorizations, and RabbitMQ dead-letter
-              counts are not fabricated. Once Phases 2 through 6 are implemented, these panels will bind
-              directly to authenticated microservice APIs and Prometheus metrics.
-            </p>
-          </div>
+        <Panel title="Low-stock alerts" description="Stock at or below its reorder threshold" link="/inventory" action="View stock">
+          <Result result={lowStock}>{({ content }) => content.length === 0 ? <p className="quiet-message">No stock balances are at their reorder threshold.</p> :
+            <ul className="low-stock-list">{content.map((item) => <li key={`${item.productId}:${item.warehouseId}`}>
+              <CircleAlert size={16} className="stock-alert-icon" aria-hidden="true" />
+              <span><strong>{item.productName}</strong><small>{item.sku} · {item.warehouseCode}</small></span>
+              <span className="stock-available">{count.format(item.availableQuantity)} left</span>
+            </li>)}</ul>}</Result>
+        </Panel>
         </div>
       </div>
-
-      {/* Static Architecture & Port Reference */}
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
-        <Card
-          title="Registered Service Topology"
-          subtitle="Independent Spring Boot services and isolated data boundaries"
-          className="xl:col-span-2"
-        >
-          <DataTable
-            columns={registeredColumns}
-            rows={REGISTERED_SERVICES}
-            getRowKey={(row) => row.serviceId}
-          />
-        </Card>
-
-        <Card
-          title="Isolated Docker Infrastructure"
-          subtitle="Non-conflicting ports isolated from NexusRAG"
-        >
-          <div className="space-y-3">
-            {INFRASTRUCTURE_ENDPOINTS.map((infra) => (
-              <div
-                key={infra.name}
-                className="rounded-md border border-slate-200 bg-slate-50 p-3"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-xs font-semibold text-slate-900">{infra.name}</p>
-                  <span className="font-mono text-xs font-medium text-blue-700">
-                    {infra.endpoint}
-                  </span>
-                </div>
-                <div className="mt-1.5 flex items-center justify-between text-[11px] text-slate-500">
-                  <span>Container port: {infra.containerPort}</span>
-                  <span className="font-mono">{infra.volume}</span>
-                </div>
-              </div>
-            ))}
-          </div>
-        </Card>
+      <div className="overview-more">
+        {hasAllowedRole(user?.roles, MODULE_ALLOWED_ROLES.payments) && <PaymentPanel refresh={refresh} />}
+        {hasAllowedRole(user?.roles, MODULE_ALLOWED_ROLES.incidents) && <IncidentPanel refresh={refresh} canSeeEvents={canSeeEvents} />}
+        {canSeeEvents && <SagaPanel refresh={refresh} />}
       </div>
     </div>
   );

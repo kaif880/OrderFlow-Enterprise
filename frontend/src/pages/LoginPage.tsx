@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from 'react';
-import { AlertCircle, Eye, EyeOff, Lock, ShieldCheck } from 'lucide-react';
+import { AlertCircle, Boxes, Eye, EyeOff } from 'lucide-react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { ThemeControl } from '../components/ui/ThemeControl';
 import { ApiClientError } from '../services/platformApi';
 
 export function LoginPage() {
@@ -33,7 +34,7 @@ export function LoginPage() {
       if (err instanceof ApiClientError) {
         setErrorMessage(err.message);
       } else {
-        setErrorMessage('Authentication request failed. Ensure API Gateway (:8080) and Auth Service (:8081) are running.');
+        setErrorMessage('Sign-in is temporarily unavailable. Try again when the service is reachable.');
       }
     } finally {
       setSubmitting(false);
@@ -41,27 +42,18 @@ export function LoginPage() {
   };
 
   return (
-    <div className="flex min-h-screen flex-col justify-center bg-slate-50 px-4 py-12 sm:px-6 lg:px-8">
-      <div className="mx-auto w-full max-w-md">
-        <div className="mb-8 flex items-center justify-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-md bg-blue-600 text-sm font-bold tracking-wider text-white">
-            OF
-          </div>
-          <div>
-            <h1 className="text-lg font-semibold tracking-tight text-slate-900">
-              OrderFlow Enterprise
-            </h1>
-            <p className="text-xs text-slate-500">Distributed Order &amp; Inventory Operations Console</p>
-          </div>
-        </div>
-
-        <div className="rounded-lg border border-slate-200 bg-white p-7">
-          <div className="mb-6 border-b border-slate-200 pb-4">
-            <h2 className="text-base font-semibold text-slate-900">Operator Sign In</h2>
-            <p className="mt-1 text-xs text-slate-500">
-              Sign in with credentials provisioned by your platform administrator.
-            </p>
-          </div>
+    <main className="login-layout">
+      <aside className="login-brand">
+        <div className="login-wordmark"><span className="brand-mark"><Boxes size={23} aria-hidden="true" /></span>OrderFlow Enterprise</div>
+        <p>Order, inventory, and fulfillment operations</p>
+      </aside>
+      <div className="login-form-area">
+        <div className="login-theme"><ThemeControl compact /></div>
+        <div className="login-card">
+          <header>
+            <h1>Sign in</h1>
+            <p className="muted">Use the account provided by your administrator.</p>
+          </header>
 
           {sessionNotice && (
             <div className="mb-4 flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
@@ -128,21 +120,14 @@ export function LoginPage() {
             <button
               type="submit"
               disabled={submitting}
-              className="flex w-full items-center justify-center gap-2 rounded-md bg-blue-600 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
+              className="primary-button w-full"
             >
-              <Lock className="h-4 w-4" />
               {submitting ? 'Authenticating...' : 'Sign In'}
             </button>
           </form>
 
-          <div className="mt-6 flex items-center gap-2 border-t border-slate-200 pt-4 text-[11px] text-slate-500">
-            <ShieldCheck className="h-4 w-4 shrink-0 text-blue-600" />
-            <span>
-              Protected by asymmetric RS256 access tokens, HttpOnly refresh cookies, and CSRF validation.
-            </span>
-          </div>
         </div>
       </div>
-    </div>
+    </main>
   );
 }

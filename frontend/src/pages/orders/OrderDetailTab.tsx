@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, ArrowLeft, Ban, Clock, CreditCard, RefreshCw, RotateCcw } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Timeline, TimelineEntry } from '../../components/ui/Timeline';
 import { ConfirmDialog } from '../../components/inventory/ConfirmDialog';
 import { OrderStatusBadge } from '../../components/orders/OrderStatusBadge';
 import { Card } from '../../components/ui/Card';
@@ -330,9 +331,9 @@ export function OrderDetailTab({ onChanged }: { onChanged: () => void }) {
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Card title="Order Status Timeline" subtitle="Auditable state transitions with actor and correlation attribution.">
-          <div className="space-y-3">
+          <Timeline label="Order status history">
             {order.statusHistory.map((h) => (
-              <div key={h.id} className="flex items-start gap-3 border-l-2 border-slate-200 pl-3 text-xs">
+              <TimelineEntry key={h.id}>
                 <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
                 <div className="flex-1">
                   <div className="flex flex-wrap items-center gap-1.5">
@@ -353,9 +354,9 @@ export function OrderDetailTab({ onChanged }: { onChanged: () => void }) {
                     {h.correlationId ? ` · corr: ${h.correlationId}` : ''}
                   </div>
                 </div>
-              </div>
+              </TimelineEntry>
             ))}
-          </div>
+          </Timeline>
         </Card>
 
         <Card title="Operation Intents Ledger" subtitle="Persisted pre-call intents enabling idempotent retries and crash recovery.">

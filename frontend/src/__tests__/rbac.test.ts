@@ -102,6 +102,15 @@ void test('frontend never stores JWT or refresh secrets in browser web storage',
   assert.ok(files.length > 0);
   for (const file of files) {
     const content = fs.readFileSync(file, 'utf8');
+    if (file === path.join(srcRoot, 'context', 'themeStore.ts')) {
+      const readsAndWrites = [...content.matchAll(/window\.localStorage\.(getItem|setItem)\(([^)]*)\)/g)];
+      assert.deepEqual(readsAndWrites.map(([, action, args]) => [action, args]), [
+        ['getItem', 'THEME_KEY'],
+        ['setItem', 'THEME_KEY, preference'],
+      ]);
+      assert.doesNotMatch(content.replace(/window\.localStorage\.(getItem|setItem)\([^)]*\)/g, ''), /localStorage|sessionStorage/);
+      continue;
+    }
     assert.equal(content.includes('localStorage'), false, `Unexpected localStorage in ${file}`);
     assert.equal(content.includes('sessionStorage'), false, `Unexpected sessionStorage in ${file}`);
   }

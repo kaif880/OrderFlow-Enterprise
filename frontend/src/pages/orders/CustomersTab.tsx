@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Pencil, Plus, Search, UserCheck, UserX } from 'lucide-react';
 import { PaginationControls } from '../../components/inventory/PaginationControls';
+import { ConfirmDialog } from '../../components/inventory/ConfirmDialog';
+import { Modal } from '../../components/ui/Modal';
 import { Card } from '../../components/ui/Card';
 import { ErrorState } from '../../components/ui/ErrorState';
 import { LoadingState } from '../../components/ui/LoadingState';
@@ -45,6 +47,8 @@ export function CustomersTab({ onChanged }: { onChanged: () => void }) {
   const [editing, setEditing] = useState<CustomerItem | null>(null);
   const [form, setForm] = useState<UpsertCustomerPayload>(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
+  const [deactivateTarget, setDeactivateTarget] = useState<CustomerItem | null>(null);
+  const [deactivating, setDeactivating] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -235,7 +239,7 @@ export function CustomersTab({ onChanged }: { onChanged: () => void }) {
                             </button>
                             <button
                               type="button"
-                              onClick={() => void handleToggleActive(c)}
+                              onClick={() => c.active ? setDeactivateTarget(c) : void handleToggleActive(c)}
                               className="inline-flex items-center gap-1 rounded border border-slate-300 px-2 py-1 text-xs text-slate-700 hover:bg-slate-50"
                             >
                               {c.active ? <UserX className="h-3 w-3 text-rose-600" /> : <UserCheck className="h-3 w-3 text-emerald-600" />}
@@ -262,13 +266,9 @@ export function CustomersTab({ onChanged }: { onChanged: () => void }) {
         )}
       </Card>
 
-      {modalOpen && canEdit && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 px-4">
-          <div className="w-full max-w-lg rounded-xl border border-slate-200 bg-white p-5 shadow-xl">
-            <h3 className="text-base font-semibold text-slate-900">
-              {editing ? `Edit Customer (${editing.customerCode})` : 'Create Customer Profile'}
-            </h3>
-            <form onSubmit={(e) => void handleSubmit(e)} className="mt-4 space-y-3">
+      <Modal open={modalOpen && canEdit} title={editing ? `Edit customer ${editing.customerCode}` : 'Create customer'}
+        dismissible={!saving} onClose={() => setModalOpen(false)}>
+            <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3 p-5">
               {actionError && (
                 <div className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
                   {actionError}
@@ -276,8 +276,10 @@ export function CustomersTab({ onChanged }: { onChanged: () => void }) {
               )}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-700">Customer Code *</label>
+                  <label htmlFor="customer-code" className="mb-1 block text-xs font-medium text-slate-700">Customer Code *</label>
                   <input
+                    id="customer-code"
+                    data-initial-focus
                     required
                     minLength={2}
                     maxLength={64}
@@ -288,8 +290,9 @@ export function CustomersTab({ onChanged }: { onChanged: () => void }) {
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-700">Full Name *</label>
+                  <label htmlFor="customer-name" className="mb-1 block text-xs font-medium text-slate-700">Full Name *</label>
                   <input
+                    id="customer-name"
                     required
                     minLength={2}
                     maxLength={150}
@@ -300,8 +303,9 @@ export function CustomersTab({ onChanged }: { onChanged: () => void }) {
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-700">Email *</label>
+                  <label htmlFor="customer-email" className="mb-1 block text-xs font-medium text-slate-700">Email *</label>
                   <input
+                    id="customer-email"
                     required
                     type="email"
                     maxLength={255}
@@ -381,9 +385,18 @@ export function CustomersTab({ onChanged }: { onChanged: () => void }) {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+      </Modal>
+      <ConfirmDialog open={canEdit && deactivateTarget !== null} title="Deactivate customer?" tone="danger"
+        description={`${deactivateTarget?.fullName ?? 'This customer'} will be unavailable for new orders. Existing orders will remain visible.`}
+        confirmLabel="Deactivate customer" busy={deactivating} onCancel={() => setDeactivateTarget(null)}
+        onConfirm={() => {
+          if (!deactivateTarget) return;
+          setDeactivating(true);
+          void handleToggleActive(deactivateTarget).finally(() => {
+            setDeactivating(false);
+            setDeactivateTarget(null);
+          });
+        }} />
     </div>
   );
 }

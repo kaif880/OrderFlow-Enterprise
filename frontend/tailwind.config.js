@@ -4,6 +4,10 @@ export default {
   theme: {
     extend: {
       colors: {
+        slate: Object.fromEntries(
+          [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950]
+            .map((shade) => [shade, `rgb(var(--slate-${shade}) / <alpha-value>)`]),
+        ),
         navy: {
           950: '#08101F',
           900: '#0D172A',

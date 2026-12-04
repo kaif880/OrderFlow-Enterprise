@@ -2,7 +2,7 @@
 
 OrderFlow Enterprise is a production-oriented distributed microservices platform built with **Java 21**, **Spring Boot 3.4**, **Spring Cloud Gateway**, **PostgreSQL**, **Redis**, **RabbitMQ**, and a **React + TypeScript + Tailwind CSS** operational console.
 
-> **Current stage:** Phase 7 — Advanced Concurrency and Reliability. The Incidents and Reliability workspace (`/incidents`) shows persistent incidents, service health, circuit breaker state, and bulkhead capacity. Authorized operators can replay eligible Order Service events and retry Saga compensation with a recorded audit trail.
+> **Current stage:** Phase 8 — Enterprise Operations Dashboard. The console presents live orders, inventory, payment, Saga, incident, and service data according to the operator’s role. It includes responsive navigation, light and dark themes, authorized search, notifications, configurable ledgers, and audited recovery.
 
 ## Architecture Overview
 
@@ -157,3 +157,6 @@ npm run build
 - [Phase 5 Verification Report](docs/PHASE_05_REPORT.md)
 - [Phase 6 Verification Report](docs/PHASE_06_REPORT.md)
 - [Phase 7 Verification Report](docs/PHASE_07_REPORT.md)
+- [Design System](docs/DESIGN_SYSTEM.md)
+- [Frontend Architecture](docs/FRONTEND_ARCHITECTURE.md)
+- [Phase 8 Verification Report](docs/PHASE_08_REPORT.md)

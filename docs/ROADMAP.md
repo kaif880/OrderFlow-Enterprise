@@ -48,7 +48,7 @@ The [Phase 1](PHASE_01_REPORT.md), [Phase 2](PHASE_02_REPORT.md), [Phase 3](PHAS
 record the delivered scope. Checkpoint `a902401` completed Phase 6 with RabbitMQ and distributed Saga orchestration.
 
 - **Phase 7 — Advanced Concurrency and Reliability.** See the [Phase 7 verification report](PHASE_07_REPORT.md).
-- **Phase 8 — Premium Enterprise Dashboard.** Pending explicit approval.
+- **Phase 8 — Premium Enterprise Dashboard.** See the [Phase 8 verification report](PHASE_08_REPORT.md).
 - **Phase 9 — Prometheus and Grafana Observability.** Pending.
 - **Phase 10 — Advanced Automated Testing.** Pending.
 - **Phase 11 — DevOps and CI/CD.** GitHub Actions' Linux backend job reports `./mvnw: Permission denied` (exit 126). The Git index records `mvnw` as `100644`. Verify the executable mode, Linux line endings and wrapper invocation with `./mvnw -B verify` during Phase 11. The frontend and Compose validation jobs previously passed.

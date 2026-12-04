@@ -33,7 +33,7 @@ export function ErrorState({ title, message, hint, onRetry }: ErrorStateProps) {
             className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-rose-300 bg-white px-3 py-1.5 text-xs font-medium text-rose-900 transition-colors hover:bg-rose-100"
           >
             <RefreshCw className="h-3.5 w-3.5" />
-            Retry Probe
+            Retry
           </button>
         )}
       </div>

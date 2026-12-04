@@ -156,8 +156,9 @@ export function ProcessPaymentTab({ onChanged }: { onChanged: () => void }) {
             )}
 
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700">Eligible Order (Authoritative Amount)</label>
+              <label htmlFor="payment-order" className="mb-1 block text-xs font-medium text-slate-700">Eligible Order (Authoritative Amount)</label>
               <select
+                id="payment-order"
                 value={orderId}
                 disabled={!canPay || orders.length === 0}
                 onChange={(e) => setOrderId(e.target.value)}
@@ -207,8 +208,9 @@ export function ProcessPaymentTab({ onChanged }: { onChanged: () => void }) {
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
-                <label className="mb-1 block text-xs font-medium text-slate-700">Settlement Mode</label>
+                <label htmlFor="payment-settlement" className="mb-1 block text-xs font-medium text-slate-700">Settlement Mode</label>
                 <select
+                  id="payment-settlement"
                   value={captureImmediately ? 'CAPTURE' : 'AUTHORIZE'}
                   disabled={!canPay}
                   onChange={(e) => setCaptureImmediately(e.target.value === 'CAPTURE')}

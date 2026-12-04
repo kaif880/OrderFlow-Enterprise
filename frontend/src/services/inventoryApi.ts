@@ -29,8 +29,12 @@ function toQuery(params: Record<string, string | number | boolean | undefined | 
   return str ? `?${str}` : '';
 }
 
-export function fetchInventorySummary(): Promise<ApiResponse<InventorySummaryMetrics>> {
-  return apiRequest<InventorySummaryMetrics>('/api/v1/inventory/summary');
+export function fetchInventorySummary(signal?: AbortSignal): Promise<ApiResponse<InventorySummaryMetrics>> {
+  return apiRequest<InventorySummaryMetrics>('/api/v1/inventory/summary', { signal });
+}
+
+export function fetchLowStock(size: number, signal?: AbortSignal): Promise<ApiResponse<PageResponse<InventoryStockItem>>> {
+  return apiRequest<PageResponse<InventoryStockItem>>(`/api/v1/inventory/low-stock?page=0&size=${size}`, { signal });
 }
 
 export function fetchCategories(params: {

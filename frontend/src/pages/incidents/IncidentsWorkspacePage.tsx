@@ -1,3 +1,8 @@
+import { useLocation } from 'react-router-dom';
+import { LoadingState } from '../../components/ui/LoadingState';
+import { PaginationControls } from '../../components/inventory/PaginationControls';
+import { useResource } from '../../context/useResource';
+import type { PageResponse } from '../../types/inventory';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, Route, Routes, useNavigate, useParams } from 'react-router-dom';
 import {
@@ -13,6 +18,7 @@ import { MetricCard } from '../../components/ui/MetricCard';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { StatusBadge } from '../../components/ui/StatusBadge';
 import { useAuth } from '../../context/AuthContext';
+import { validRecoveryReason } from '../../config/recoveryReason';
 import { canRecoverIncidents } from '../../config/rbac';
 import {
   acknowledgeIncident,
@@ -31,7 +37,6 @@ import type {
   IncidentRecoveryActionType,
   IncidentSeverity,
   IncidentStatus,
-  IncidentSummary,
 } from '../../types/incidents';
 import type { InboxEventItem, OutboxEventItem, SagaSummaryItem } from '../../types/events';
 import type { PlatformResilienceSnapshot } from '../../types/platform';
@@ -148,7 +153,8 @@ function IncidentDetailView({ onChanged }: { onChanged: () => void }) {
   };
 
   const handleRecover = async (actionType: IncidentRecoveryActionType) => {
-    if (!incidentId || recoverReason.trim().length < 5) {
+    const reason = validRecoveryReason(recoverReason);
+    if (!incidentId || !reason) {
       setError('Provide a recovery reason of at least 5 characters.');
       return;
     }
@@ -156,7 +162,7 @@ function IncidentDetailView({ onChanged }: { onChanged: () => void }) {
     setError(null);
     setFeedback(null);
     try {
-      const res = await recoverIncident(incidentId, actionType, recoverReason.trim());
+      const res = await recoverIncident(incidentId, actionType, reason);
       setRecoverReason('');
       setFeedback(`${res.message} (status: ${res.status})`);
       await load();
@@ -260,9 +266,7 @@ function IncidentDetailView({ onChanged }: { onChanged: () => void }) {
         </button>
       </div>
 
-      {error && (
-        <div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</div>
-      )}
+      {error && <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{error}</div>}
       {feedback && (
         <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
           {feedback}
@@ -351,14 +355,14 @@ function IncidentDetailView({ onChanged }: { onChanged: () => void }) {
                 type="text"
                 value={recoverReason}
                 onChange={(e) => setRecoverReason(e.target.value)}
-                placeholder="Audit reason for executing recovery (min 5 chars)..."
+                placeholder="Audit reason for executing recovery (min 5 chars)..." maxLength={500}
                 className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
               />
               <div className="flex flex-wrap gap-2">
                 {incident.outboxEventId && (
                   <button
                     type="button"
-                    disabled={busy || recoverReason.trim().length < 5}
+                    disabled={busy || !validRecoveryReason(recoverReason)}
                     onClick={() => void handleRecover('REPLAY_OUTBOX')}
                     className="rounded bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50"
                   >
@@ -368,7 +372,7 @@ function IncidentDetailView({ onChanged }: { onChanged: () => void }) {
                 {incident.inboxEventId && (
                   <button
                     type="button"
-                    disabled={busy || recoverReason.trim().length < 5}
+                    disabled={busy || !validRecoveryReason(recoverReason)}
                     onClick={() => void handleRecover('REPLAY_DLQ')}
                     className="rounded bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
                   >
@@ -378,7 +382,7 @@ function IncidentDetailView({ onChanged }: { onChanged: () => void }) {
                 {incident.compensationId && (
                   <button
                     type="button"
-                    disabled={busy || recoverReason.trim().length < 5}
+                    disabled={busy || !validRecoveryReason(recoverReason)}
                     onClick={() => void handleRecover('RETRY_COMPENSATION')}
                     className="rounded bg-amber-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-amber-700 disabled:opacity-50"
                   >
@@ -427,7 +431,6 @@ export function IncidentsWorkspacePage() {
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState<'incidents' | 'reliability' | 'interventions'>('incidents');
 
-  const [summary, setSummary] = useState<IncidentSummary | null>(null);
   const [incidents, setIncidents] = useState<IncidentItem[]>([]);
   const [statusFilter, setStatusFilter] = useState<string>('');
   const [severityFilter, setSeverityFilter] = useState<string>('');
@@ -441,49 +444,70 @@ export function IncidentsWorkspacePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const refreshAll = useCallback(async () => {
+  const [page, setPage] = useState(0);
+  const [listPage, setListPage] = useState<PageResponse<IncidentItem> | null>(null);
+  const [refresh, setRefresh] = useState(0);
+  const { pathname } = useLocation();
+  const isDetail = /^\/incidents\/[^/]+/.test(pathname);
+  const { user } = useAuth();
+  const canInspectEvents = canRecoverIncidents(user?.roles);
+  const { data: summary, error: summaryError } = useResource(fetchIncidentSummary, refresh);
+
+  const refreshAll = () => setRefresh((value) => value + 1);
+
+  useEffect(() => {
+    if (isDetail) return;
+    const controller = new AbortController();
+    const { signal } = controller;
     setLoading(true);
     setError(null);
-    try {
-      const [sumRes, listRes, resRes, manualSagasRes, outboxRes, dlqRes] = await Promise.all([
-        fetchIncidentSummary(),
-        fetchIncidents({
+
+    async function loadTab() {
+      if (activeTab === 'reliability') {
+        const response = await fetchPlatformResilience(signal);
+        if (!signal.aborted) setResilience(response.data ?? null);
+      } else if (activeTab === 'interventions' && canInspectEvents) {
+        const [sagas, outbox, dlq] = await Promise.all([
+          fetchSagas({ status: 'MANUAL_INTERVENTION_REQUIRED', size: 20 }, signal),
+          fetchOutboxEvents({ pendingOrFailedOnly: true, size: 20 }, signal),
+          fetchDlqEvents({ size: 20 }, signal),
+        ]);
+        if (!signal.aborted) {
+          setInterventionSagas(sagas.content);
+          setFailedOutbox(outbox.content);
+          setDlqItems(dlq.content);
+        }
+      } else {
+        const response = await fetchIncidents({
           status: statusFilter || undefined,
           severity: severityFilter || undefined,
           affectedService: serviceFilter || undefined,
-          page: 0,
-          size: 30,
-        }),
-        fetchPlatformResilience().then((r) => r.data ?? null).catch(() => null),
-        fetchSagas({ status: 'MANUAL_INTERVENTION_REQUIRED', page: 0, size: 20 }).catch(() => null),
-        fetchOutboxEvents({ pendingOrFailedOnly: true, page: 0, size: 20 }).catch(() => null),
-        fetchDlqEvents({ page: 0, size: 20 }).catch(() => null),
-      ]);
-      setSummary(sumRes);
-      setIncidents(listRes.content);
-      setResilience(resRes);
-      setInterventionSagas(manualSagasRes?.content ?? []);
-      setFailedOutbox(outboxRes?.content ?? []);
-      setDlqItems(dlqRes?.content ?? []);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load incident & reliability telemetry');
-    } finally {
-      setLoading(false);
+          page,
+          size: 20,
+        }, signal);
+        if (!signal.aborted) {
+          setIncidents(response.content);
+          setListPage(response);
+        }
+      }
     }
-  }, [statusFilter, severityFilter, serviceFilter]);
 
-  useEffect(() => {
-    void refreshAll();
-  }, [refreshAll]);
+    void loadTab().catch((error: unknown) => {
+      if (!signal.aborted) setError(error instanceof Error ? error.message : 'Unable to load incident data.');
+    }).finally(() => {
+      if (!signal.aborted) setLoading(false);
+    });
+    return () => controller.abort();
+  }, [activeTab, canInspectEvents, isDetail, page, refresh, serviceFilter, severityFilter, statusFilter]);
 
   const openTotal = (summary?.openCount ?? 0) + (summary?.acknowledgedCount ?? 0);
   const critHighCount = (summary?.criticalOpenCount ?? 0) + (summary?.highOpenCount ?? 0);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <PageHeader
-        title="Incidents & Reliability Control Plane"
-        description="Persistent failure registry, Resilience4j circuit breaker telemetry, stuck-Saga escalation, and audited operator recovery."
+        title="Incidents & reliability"
+        description="Triage failures, review service health, and recover eligible operations."
         breadcrumbs={[
           { label: 'Overview', to: '/' },
           { label: 'Incidents & Reliability' },
@@ -533,9 +557,7 @@ export function IncidentsWorkspacePage() {
         </div>
       )}
 
-      {error && (
-        <div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</div>
-      )}
+      {(error || summaryError) && <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{error ?? summaryError}</div>}
 
       <Routes>
         <Route path="/:incidentId" element={<IncidentDetailView onChanged={() => void refreshAll()} />} />
@@ -550,11 +572,11 @@ export function IncidentsWorkspacePage() {
                     ['reliability', 'Resilience & Circuit Breakers'],
                     ['interventions', `Manual Interventions (${interventionSagas.length})`],
                   ] as const
-                ).map(([key, label]) => (
+                ).filter(([key]) => key !== 'interventions' || canInspectEvents).map(([key, label]) => (
                   <button
                     key={key}
                     type="button"
-                    onClick={() => setActiveTab(key)}
+                    aria-pressed={activeTab === key} onClick={() => setActiveTab(key)}
                     className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
                       activeTab === key
                         ? 'bg-slate-900 text-white'
@@ -566,13 +588,13 @@ export function IncidentsWorkspacePage() {
                 ))}
               </div>
 
-              {activeTab === 'incidents' && (
+              {activeTab === 'incidents' && !error && (
                 <div className="space-y-4">
                   <div className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 bg-white p-3">
                     <select
                       aria-label="Filter by status"
                       value={statusFilter}
-                      onChange={(e) => setStatusFilter(e.target.value)}
+                      onChange={(e) => { setStatusFilter(e.target.value); setPage(0); }}
                       className="rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-700"
                     >
                       <option value="">All Statuses</option>
@@ -583,7 +605,7 @@ export function IncidentsWorkspacePage() {
                     <select
                       aria-label="Filter by severity"
                       value={severityFilter}
-                      onChange={(e) => setSeverityFilter(e.target.value)}
+                      onChange={(e) => { setSeverityFilter(e.target.value); setPage(0); }}
                       className="rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-700"
                     >
                       <option value="">All Severities</option>
@@ -595,7 +617,7 @@ export function IncidentsWorkspacePage() {
                     <select
                       aria-label="Filter by service"
                       value={serviceFilter}
-                      onChange={(e) => setServiceFilter(e.target.value)}
+                      onChange={(e) => { setServiceFilter(e.target.value); setPage(0); }}
                       className="rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-700"
                     >
                       <option value="">All Services</option>
@@ -607,7 +629,7 @@ export function IncidentsWorkspacePage() {
                   </div>
 
                   <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
-                    {incidents.length === 0 ? (
+                    {loading ? <LoadingState title="Loading incidents…" rows={3} /> : incidents.length === 0 ? (
                       <div className="flex flex-col items-center justify-center p-10 text-center">
                         <CheckCircle2 className="h-8 w-8 text-emerald-500" />
                         <p className="mt-2 text-sm font-semibold text-slate-800">No matching incidents recorded</p>
@@ -660,10 +682,12 @@ export function IncidentsWorkspacePage() {
                       </div>
                     )}
                   </div>
+                  {listPage && !loading && <PaginationControls {...listPage} onPageChange={setPage} />}
                 </div>
               )}
 
-              {activeTab === 'reliability' && (
+              {activeTab !== 'incidents' && loading && <LoadingState rows={3} />}
+              {activeTab === 'reliability' && !loading && !error && (
                 <div className="space-y-5">
                   <div className="rounded-lg border border-slate-200 bg-white p-5">
                     <h3 className="text-sm font-semibold text-slate-900">Live Microservice & Dependency Health</h3>
@@ -740,7 +764,7 @@ export function IncidentsWorkspacePage() {
                 </div>
               )}
 
-              {activeTab === 'interventions' && (
+              {activeTab === 'interventions' && canInspectEvents && !loading && !error && (
                 <div className="grid gap-5 lg:grid-cols-2">
                   <div className="rounded-lg border border-slate-200 bg-white p-5">
                     <h3 className="text-sm font-semibold text-slate-900">Manual Intervention Sagas ({interventionSagas.length})</h3>

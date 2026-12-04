@@ -4,7 +4,6 @@ import { Route, Routes } from 'react-router-dom';
 import { PaymentSubNav } from '../../components/payments/PaymentSubNav';
 import { MetricCard } from '../../components/ui/MetricCard';
 import { PageHeader } from '../../components/ui/PageHeader';
-import { StatusBadge } from '../../components/ui/StatusBadge';
 import { canMutatePayments } from '../../config/rbac';
 import { useAuth } from '../../context/AuthContext';
 import { fetchPaymentSummary, runPaymentReconciliation } from '../../services/paymentApi';
@@ -61,17 +60,15 @@ export function PaymentsWorkspacePage() {
     }
   };
 
-  const fmt = (val?: number | null) => (summary ? String(val ?? 0) : loadingSummary ? '—' : '0');
-  const fmtMoney = (val?: number | null) =>
-    summary ? `USD ${Number(val ?? 0).toFixed(2)}` : loadingSummary ? '—' : 'USD 0.00';
+  const fmt = (val?: number | null) => val == null ? '—' : String(val);
 
   return (
     <div>
       <PageHeader
-        title="Payment Processing Engine"
-        description="Idempotent simulated authorizations, captures, order inventory confirmation sync, and bounded refund recovery."
+        title="Payments"
+        description="Review authorizations, captures, refunds, and order settlement."
         breadcrumbs={[{ label: 'Operations' }, { label: 'Payments' }]}
-        badge={<StatusBadge status="ACTIVE" label="Phase 5 Live" />}
+
         actions={
           <div className="flex items-center gap-2">
             {canPay && (
@@ -87,6 +84,7 @@ export function PaymentsWorkspacePage() {
             )}
             <button
               type="button"
+              disabled={loadingSummary}
               onClick={() => void loadSummary()}
               className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
             >
@@ -117,16 +115,16 @@ export function PaymentsWorkspacePage() {
           tone="default"
         />
         <MetricCard
-          label="Captured Amount"
-          value={fmtMoney(summary?.totalCapturedAmount)}
-          detail={summary ? `Net: USD ${Number(summary.netCapturedAmount).toFixed(2)}` : 'Authoritative total'}
+          label="Captured payments"
+          value={fmt(summary?.capturedPaymentsCount)}
+          detail="Records currently in captured status"
           icon={CheckCircle2}
           tone="success"
         />
         <MetricCard
           label="Pending / Authorized"
-          value={fmt((summary?.pendingPaymentsCount ?? 0) + (summary?.authorizedPaymentsCount ?? 0))}
-          detail={fmtMoney(summary?.pendingOrAuthorizedAmount)}
+          value={fmt(summary ? summary.pendingPaymentsCount + summary.authorizedPaymentsCount : undefined)}
+          detail="Open payment records"
           icon={Clock}
           tone="default"
         />
@@ -138,9 +136,9 @@ export function PaymentsWorkspacePage() {
           tone={(summary?.failedPaymentsCount ?? 0) > 0 ? 'warning' : 'default'}
         />
         <MetricCard
-          label="Refunded Total"
-          value={fmtMoney(summary?.totalRefundedAmount)}
-          detail={summary ? `${summary.totalRefundCount} refund records` : 'Partial & full'}
+          label="Refund records"
+          value={fmt(summary?.totalRefundCount)}
+          detail="Partial, full, and compensating refunds"
           icon={Undo2}
           tone="default"
         />

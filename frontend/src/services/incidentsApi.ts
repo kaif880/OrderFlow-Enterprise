@@ -16,8 +16,8 @@ function requireData<T>(res: { data?: T }, label: string): T {
   return res.data;
 }
 
-export async function fetchIncidentSummary(): Promise<IncidentSummary> {
-  const res = await apiRequest<IncidentSummary>('/api/v1/incidents/summary');
+export async function fetchIncidentSummary(signal?: AbortSignal): Promise<IncidentSummary> {
+  const res = await apiRequest<IncidentSummary>('/api/v1/incidents/summary', { signal });
   return requireData(res, 'incident summary');
 }
 
@@ -28,7 +28,7 @@ export async function fetchIncidents(params?: {
   affectedService?: string;
   page?: number;
   size?: number;
-}): Promise<PageResponse<IncidentItem>> {
+}, signal?: AbortSignal): Promise<PageResponse<IncidentItem>> {
   const sp = new URLSearchParams();
   if (params?.status) sp.set('status', params.status);
   if (params?.severity) sp.set('severity', params.severity);
@@ -36,7 +36,7 @@ export async function fetchIncidents(params?: {
   if (params?.affectedService) sp.set('affectedService', params.affectedService);
   sp.set('page', String(params?.page ?? 0));
   sp.set('size', String(params?.size ?? 20));
-  const res = await apiRequest<PageResponse<IncidentItem>>(`/api/v1/incidents?${sp.toString()}`);
+  const res = await apiRequest<PageResponse<IncidentItem>>(`/api/v1/incidents?${sp.toString()}`, { signal });
   return requireData(res, 'incidents');
 }
 

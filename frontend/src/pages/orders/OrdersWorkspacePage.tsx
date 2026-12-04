@@ -13,7 +13,6 @@ import { Route, Routes } from 'react-router-dom';
 import { OrderSubNav } from '../../components/orders/OrderSubNav';
 import { MetricCard } from '../../components/ui/MetricCard';
 import { PageHeader } from '../../components/ui/PageHeader';
-import { StatusBadge } from '../../components/ui/StatusBadge';
 import { canMutateOrders } from '../../config/rbac';
 import { useAuth } from '../../context/AuthContext';
 import { fetchOrderSummary, runOrderReconciliation } from '../../services/orderApi';
@@ -69,15 +68,15 @@ export function OrdersWorkspacePage() {
     }
   };
 
-  const fmt = (val?: number | null) => (summary ? String(val ?? 0) : loadingSummary ? '—' : '0');
+  const fmt = (val?: number | null) => val == null ? '—' : String(val);
 
   return (
     <div>
       <PageHeader
-        title="Order Processing Engine"
-        description="Server-validated order submission, intent-backed multi-warehouse reservations, compensation, and recovery."
+        title="Orders"
+        description="Track order fulfillment, customer accounts, and recovery."
         breadcrumbs={[{ label: 'Operations' }, { label: 'Orders' }]}
-        badge={<StatusBadge status="ACTIVE" label="Phase 5 Integrated" />}
+
         actions={
           <div className="flex items-center gap-2">
             {canEdit && (
@@ -93,6 +92,7 @@ export function OrdersWorkspacePage() {
             )}
             <button
               type="button"
+              disabled={loadingSummary}
               onClick={() => void loadSummary()}
               className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
             >
@@ -126,31 +126,27 @@ export function OrdersWorkspacePage() {
         <MetricCard
           label="Awaiting Payment"
           value={fmt(summary?.awaitingPaymentCount)}
-          detail={
-            summary
-              ? `USD ${Number(summary.awaitingPaymentTotalValue).toFixed(2)}`
-              : 'Reserved & ready'
-          }
+          detail="Reserved and ready"
           icon={CheckCircle2}
           tone="success"
         />
         <MetricCard
           label="In-Flight Pending"
-          value={fmt((summary?.inventoryPendingCount ?? 0) + (summary?.cancellationPendingCount ?? 0) + (summary?.paymentPendingCount ?? 0))}
+          value={fmt(summary ? summary.inventoryPendingCount + summary.cancellationPendingCount + (summary.paymentPendingCount ?? 0) : undefined)}
           detail={summary ? `${summary.confirmedCount ?? 0} confirmed · ${summary.recoverableIntentCount} intents` : 'Reconciler queue'}
           icon={Clock}
           tone="default"
         />
         <MetricCard
           label="Failed / Recovery"
-          value={fmt((summary?.inventoryFailedCount ?? 0) + (summary?.compensationRequiredCount ?? 0))}
+          value={fmt(summary ? summary.inventoryFailedCount + (summary.compensationRequiredCount ?? 0) : undefined)}
           detail="Requires retry, payment, or cancel"
           icon={AlertTriangle}
           tone={(summary?.inventoryFailedCount ?? 0) + (summary?.compensationRequiredCount ?? 0) > 0 ? 'warning' : 'default'}
         />
         <MetricCard
           label="Cancelled / Expired"
-          value={fmt((summary?.cancelledCount ?? 0) + (summary?.expiredCount ?? 0))}
+          value={fmt(summary ? summary.cancelledCount + summary.expiredCount : undefined)}
           detail={summary ? `${summary.cancelledCount} cancel · ${summary.expiredCount} exp` : 'Terminal released'}
           icon={XCircle}
           tone="default"

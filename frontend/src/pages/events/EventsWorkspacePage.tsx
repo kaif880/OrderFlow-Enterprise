@@ -1,5 +1,12 @@
+import { LoadingState } from '../../components/ui/LoadingState';
+import { Modal } from '../../components/ui/Modal';
+import { Timeline, TimelineEntry } from '../../components/ui/Timeline';
+import { PageHeader } from '../../components/ui/PageHeader';
+import { PaginationControls } from '../../components/inventory/PaginationControls';
+import type { PageResponse } from '../../types/inventory';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { validRecoveryReason } from '../../config/recoveryReason';
 import { canReplayEvents } from '../../config/rbac';
 import { useAuth } from '../../context/AuthContext';
 import {
@@ -117,6 +124,14 @@ function SagaDetailView() {
         </button>
       </div>
 
+      {steps.length > 0 && <section className="dashboard-panel">
+        <div className="panel-heading"><div><h2>Execution path</h2><p>Recorded dispatch and completion steps</p></div></div>
+        <ol className="saga-path" aria-label="Saga execution steps">
+          {[...steps].sort((first, second) => first.stepOrder - second.stepOrder).map((step) => (
+            <li key={step.id}><strong>{step.stepName.replaceAll('_', ' ')}</strong><Badge value={step.status} /></li>
+          ))}
+        </ol>
+      </section>}
       <div className="grid gap-6 lg:grid-cols-2">
         <div className="rounded-xl border border-slate-200 bg-white p-5">
           <h3 className="text-sm font-semibold text-slate-900">Saga Steps ({steps.length})</h3>
@@ -157,9 +172,9 @@ function SagaDetailView() {
 
       <div className="rounded-xl border border-slate-200 bg-white p-5">
         <h3 className="text-sm font-semibold text-slate-900">Workflow Timeline ({history.length})</h3>
-        <div className="mt-3 space-y-2">
+        <div className="mt-3"><Timeline label="Saga workflow history">
           {history.map((h) => (
-            <div key={h.id} className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 pb-2 text-xs last:border-b-0">
+            <TimelineEntry key={h.id}><div className="flex w-full flex-wrap justify-between gap-2">
               <div>
                 <span className="font-semibold text-slate-800">{h.fromState ? `${h.fromState} -> ` : ''}{h.toState}</span>
                 {h.eventType && <span className="ml-2 rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-600">{h.eventType}</span>}
@@ -169,9 +184,9 @@ function SagaDetailView() {
                 <div>{new Date(h.occurredAt).toLocaleString()}</div>
                 {h.actorEmail && <div>{h.actorEmail}</div>}
               </div>
-            </div>
+            </div></TimelineEntry>
           ))}
-        </div>
+        </Timeline></div>
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
@@ -229,45 +244,77 @@ export function EventsWorkspacePage() {
   const [replayReason, setReplayReason] = useState('Manual operator replay after dependency recovery');
   const [replayBusy, setReplayBusy] = useState(false);
 
-  const loadAll = useCallback(async () => {
-    try {
-      const [evSum, nfSum, sagaPage, outboxPage, dlqPage, notifPage] = await Promise.all([
-        fetchEventSummary(),
-        fetchNotificationSummary(),
-        fetchSagas({ status: statusFilter || undefined, size: 30 }),
-        fetchOutboxEvents({ size: 30 }),
-        fetchDlqEvents({ size: 30 }),
-        fetchNotifications({ size: 30 }),
-      ]);
-      setSummary(evSum);
-      setNotifSummary(nfSum);
-      setSagas(sagaPage.content);
-      setOutbox(outboxPage.content);
-      setDlq(dlqPage.content);
-      setNotifications(notifPage.content);
-    } catch (e) {
-      setBanner({ tone: 'err', text: e instanceof Error ? e.message : 'Failed to load Event Monitor telemetry' });
-    }
-  }, [statusFilter]);
+  const [refresh, setRefresh] = useState(0);
+  const [pages, setPages] = useState<Record<string, number>>({});
+  const [pagination, setPagination] = useState<PageResponse<unknown> | null>(null);
+  const [loading, setLoading] = useState(true);
+  const tabPath = location.pathname.replace(/\/$/, '');
+  const isDetailRoute = tabPath.startsWith('/events/sagas/');
+  const page = pages[tabPath] ?? 0;
+  const loadAll = () => setRefresh((value) => value + 1);
+  const setPage = (value: number) => setPages((current) => ({ ...current, [tabPath]: value }));
 
   useEffect(() => {
-    void loadAll();
-  }, [loadAll]);
+    if (isDetailRoute) return;
+    const controller = new AbortController();
+    void fetchEventSummary(controller.signal).then((response) => setSummary(response)).catch(() => {
+      if (!controller.signal.aborted) setSummary(null);
+    });
+    return () => controller.abort();
+  }, [isDetailRoute, refresh]);
+
+  useEffect(() => {
+    if (isDetailRoute) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const query = { page, size: 20 };
+    setLoading(true);
+    setPagination(null);
+    const update = <T,>(data: PageResponse<T>, save: (rows: T[]) => void) => {
+      if (!signal.aborted) {
+        save(data.content);
+        setPagination(data);
+      }
+    };
+    async function loadTab() {
+      if (tabPath === '/events/outbox') {
+        update(await fetchOutboxEvents(query, signal), setOutbox);
+      } else if (tabPath === '/events/dlq') {
+        update(await fetchDlqEvents(query, signal), setDlq);
+      } else if (tabPath === '/events/notifications') {
+        const [items, metrics] = await Promise.all([
+          fetchNotifications(query, signal),
+          fetchNotificationSummary(signal).catch(() => null),
+        ]);
+        update(items, setNotifications);
+        if (!signal.aborted) setNotifSummary(metrics);
+      } else {
+        update(await fetchSagas({ ...query, status: statusFilter || undefined }, signal), setSagas);
+      }
+    }
+    void loadTab().catch((error: unknown) => {
+      if (!signal.aborted) setBanner({ tone: 'err', text: error instanceof Error ? error.message : 'Unable to load records.' });
+    }).finally(() => {
+      if (!signal.aborted) setLoading(false);
+    });
+    return () => controller.abort();
+  }, [isDetailRoute, page, refresh, statusFilter, tabPath]);
 
   const handleConfirmReplay = async () => {
     if (!replayTarget) return;
-    if (replayReason.trim().length < 5) {
+    const reason = validRecoveryReason(replayReason);
+    if (!reason) {
       setBanner({ tone: 'err', text: 'Audit reason must be at least 5 characters for event replay.' });
       return;
     }
     setReplayBusy(true);
     try {
       const resp = replayTarget.kind === 'outbox'
-        ? await replayOutboxEvent(replayTarget.id, replayReason.trim())
-        : await replayDlqEvent(replayTarget.id, replayReason.trim());
+        ? await replayOutboxEvent(replayTarget.id, reason)
+        : await replayDlqEvent(replayTarget.id, reason);
       setBanner({ tone: 'ok', text: `${resp.message} (Event ${resp.eventId})` });
       setReplayTarget(null);
-      await loadAll();
+      loadAll();
     } catch (e) {
       setBanner({ tone: 'err', text: e instanceof Error ? e.message : 'Replay rejected' });
       setReplayTarget(null);
@@ -279,7 +326,7 @@ export function EventsWorkspacePage() {
   const handleMarkRead = async (id: string) => {
     try {
       await markNotificationRead(id);
-      await loadAll();
+      loadAll();
     } catch (e) {
       setBanner({ tone: 'err', text: e instanceof Error ? e.message : 'Failed to mark notification read' });
     }
@@ -292,28 +339,12 @@ export function EventsWorkspacePage() {
     { label: 'Notifications', path: '/events/notifications' },
   ];
 
-  const isDetailRoute = location.pathname.startsWith('/events/sagas/');
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-xl font-bold text-slate-900">Event Monitor &amp; Distributed Sagas</h1>
-            <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-medium text-blue-700">Phase 6 Live</span>
-          </div>
-          <p className="mt-1 text-sm text-slate-600">
-            Persistent Saga orchestration, transactional outbox/inbox delivery, dead-letter recovery, and notifications.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => void loadAll()}
-          className="rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
-        >
-          Refresh Telemetry
-        </button>
-      </div>
+      <PageHeader title="Event monitor" description="Track Saga executions, event delivery, and notifications."
+        breadcrumbs={[{ label: 'Overview', to: '/' }, { label: 'Event monitor' }]}
+        actions={<button type="button" className="secondary-button" onClick={loadAll}>Refresh</button>} />
 
       {banner && (
         <div
@@ -327,7 +358,7 @@ export function EventsWorkspacePage() {
         </div>
       )}
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-6">
+      {summary && !isDetailRoute && <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
         <div className="rounded-xl border border-slate-200 bg-white p-4">
           <div className="text-xs text-slate-500">Total Sagas</div>
           <div className="mt-1 text-2xl font-bold text-slate-900">{summary?.totalSagas ?? 0}</div>
@@ -354,24 +385,17 @@ export function EventsWorkspacePage() {
             {(summary?.failedOutboxEvents ?? 0) + (summary?.deadLetteredInboxEvents ?? 0)}
           </div>
         </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <div className="text-xs text-slate-500">Notifications (Unread)</div>
-          <div className="mt-1 text-2xl font-bold text-slate-900">
-            {notifSummary?.totalNotifications ?? 0}{' '}
-            <span className="text-sm font-medium text-slate-500">({notifSummary?.unreadCount ?? 0})</span>
-          </div>
-        </div>
-      </div>
+      </div>}
 
       {!isDetailRoute && (
         <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-2">
           {tabs.map((tab) => {
-            const active = location.pathname === tab.path;
+            const active = tabPath === tab.path;
             return (
               <button
                 key={tab.path}
                 type="button"
-                onClick={() => navigate(tab.path)}
+                onClick={() => navigate(tab.path)} aria-current={active ? 'page' : undefined}
                 className={`rounded-lg px-3.5 py-1.5 text-sm font-medium transition ${
                   active ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
                 }`}
@@ -383,7 +407,7 @@ export function EventsWorkspacePage() {
         </div>
       )}
 
-      <Routes>
+      {loading && !isDetailRoute ? <LoadingState rows={3} /> : <Routes>
         <Route
           path="/"
           element={
@@ -393,7 +417,7 @@ export function EventsWorkspacePage() {
                 <select
                   aria-label="Filter Saga Status"
                   value={statusFilter}
-                  onChange={(e) => setStatusFilter(e.target.value)}
+                  onChange={(e) => { setStatusFilter(e.target.value); setPage(0); }}
                   className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700"
                 >
                   <option value="">All Statuses</option>
@@ -582,39 +606,27 @@ export function EventsWorkspacePage() {
             </div>
           }
         />
-      </Routes>
+      </Routes>}
 
-      {replayTarget && (
-        <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/40 px-4">
-          <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-5 shadow-xl">
-            <h3 className="text-sm font-semibold text-slate-900">Audit Reason for Event Replay ({replayTarget.label})</h3>
-            <input
-              type="text"
-              value={replayReason}
-              onChange={(e) => setReplayReason(e.target.value)}
-              placeholder="Enter operator audit reason..."
-              className="mt-3 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-800"
-            />
-            <div className="mt-4 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setReplayTarget(null)}
-                className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleConfirmReplay()}
-                disabled={replayBusy}
-                className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-50"
-              >
-                {replayBusy ? 'Replaying...' : 'Confirm Replay'}
-              </button>
-            </div>
+      {!isDetailRoute && tabPath === '/events/notifications' && notifSummary && !loading &&
+        <p className="muted text-sm">{notifSummary.unreadCount} unread · {notifSummary.totalNotifications} total notifications</p>}
+      {!isDetailRoute && !loading && pagination && <PaginationControls {...pagination} onPageChange={setPage} />}
+
+      <Modal open={replayTarget !== null} title="Replay event" dismissible={!replayBusy} onClose={() => setReplayTarget(null)}>
+        <form className="grid gap-4 p-5" onSubmit={(event) => { event.preventDefault(); void handleConfirmReplay(); }}>
+          <p className="muted text-sm">{replayTarget?.label}</p>
+          <label className="grid gap-1 text-sm font-medium">Audit reason
+            <input className="surface-input" data-initial-focus required minLength={5} maxLength={500}
+              value={replayReason} onChange={(event) => setReplayReason(event.target.value)} />
+          </label>
+          <div className="flex justify-end gap-2">
+            <button type="button" className="secondary-button" disabled={replayBusy} onClick={() => setReplayTarget(null)}>Cancel</button>
+            <button type="submit" className="primary-button" disabled={replayBusy || !validRecoveryReason(replayReason)}>
+              {replayBusy ? 'Replaying…' : 'Confirm replay'}
+            </button>
           </div>
-        </div>
-      )}
+        </form>
+      </Modal>
     </div>
   );
 }

@@ -14,6 +14,6 @@
     "src/config/rbac.ts",
     "src/config/navigation.ts",
     "src/types/auth.ts",
-    "src/__tests__/rbac.test.ts"
+    "src/__tests__/*.test.ts"
   ]
 }

@@ -221,8 +221,9 @@ export function CreateOrderTab({ onChanged }: { onChanged: () => void }) {
 
           <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700">Customer *</label>
+              <label htmlFor="order-customer" className="mb-1 block text-xs font-medium text-slate-700">Customer *</label>
               <select
+                id="order-customer"
                 required
                 disabled={!canEdit}
                 value={customerId}
@@ -239,8 +240,9 @@ export function CreateOrderTab({ onChanged }: { onChanged: () => void }) {
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700">Primary Warehouse *</label>
+              <label htmlFor="order-warehouse" className="mb-1 block text-xs font-medium text-slate-700">Primary Warehouse *</label>
               <select
+                id="order-warehouse"
                 required
                 disabled={!canEdit}
                 value={warehouseId}
@@ -257,9 +259,10 @@ export function CreateOrderTab({ onChanged }: { onChanged: () => void }) {
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700">Idempotency Key *</label>
+              <label htmlFor="order-idempotency" className="mb-1 block text-xs font-medium text-slate-700">Idempotency Key *</label>
               <div className="flex gap-1.5">
                 <input
+                  id="order-idempotency"
                   required
                   minLength={4}
                   maxLength={128}
@@ -317,6 +320,7 @@ export function CreateOrderTab({ onChanged }: { onChanged: () => void }) {
                         Line {idx + 1} SKU *
                       </label>
                       <select
+                        aria-label={`Product for line ${idx + 1}`}
                         required
                         disabled={!canEdit}
                         value={ln.productId}
@@ -341,6 +345,7 @@ export function CreateOrderTab({ onChanged }: { onChanged: () => void }) {
                         Warehouse Allocation
                       </label>
                       <select
+                        aria-label={`Warehouse for line ${idx + 1}`}
                         disabled={!canEdit}
                         value={ln.warehouseId}
                         onChange={(e) =>
@@ -364,6 +369,7 @@ export function CreateOrderTab({ onChanged }: { onChanged: () => void }) {
                         Qty {liveStock ? `(Avail: ${liveStock.availableQuantity})` : '(Avail: 0)'}
                       </label>
                       <input
+                        aria-label={`Quantity for line ${idx + 1}`}
                         type="number"
                         min={1}
                         required

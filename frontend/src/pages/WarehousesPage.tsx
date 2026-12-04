@@ -324,7 +324,7 @@ export function WarehousesPage() {
         title="Warehouses"
         description="Manage fulfillment locations, unit capacities, operational status lifecycle, and warehouse stock balances."
         breadcrumbs={[{ label: 'Operations' }, { label: 'Warehouses' }]}
-        badge={<StatusBadge status="ACTIVE" label="Phase 3 Live" />}
+
         actions={
           <div className="flex items-center gap-2">
             <button

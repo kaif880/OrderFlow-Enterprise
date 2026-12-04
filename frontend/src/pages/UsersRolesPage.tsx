@@ -1,3 +1,5 @@
+import { Modal } from '../components/ui/Modal';
+import { ConfirmDialog } from '../components/inventory/ConfirmDialog';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Plus, RefreshCw, Shield, UserCheck, UserX } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -25,6 +27,7 @@ export function UsersRolesPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [deactivateTarget, setDeactivateTarget] = useState<UserProfile | null>(null);
   const [busyUserId, setBusyUserId] = useState<string | null>(null);
 
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -195,7 +198,7 @@ export function UsersRolesPage() {
           <button
             type="button"
             disabled={busyUserId === row.id || row.id === currentUser?.id}
-            onClick={() => void handleToggleActive(row)}
+            onClick={() => row.active ? setDeactivateTarget(row) : void handleToggleActive(row)}
             className={`inline-flex items-center gap-1 rounded border px-2.5 py-1 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50 ${
               row.active
                 ? 'border-rose-300 bg-white text-rose-700 hover:bg-rose-50'
@@ -220,7 +223,7 @@ export function UsersRolesPage() {
           { label: 'Platform & Governance' },
           { label: 'Users & Roles' },
         ]}
-        badge={<StatusBadge status="ACTIVE" label="Phase 2 (ADMIN Only)" />}
+
         actions={
           <div className="flex items-center gap-2">
             <button
@@ -279,19 +282,17 @@ export function UsersRolesPage() {
         </Card>
       )}
 
-      {/* Create User Modal */}
-      {showCreateModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
-          <div className="w-full max-w-md rounded-lg border border-slate-200 bg-white p-6">
-            <h3 className="text-base font-semibold text-slate-900">Provision New User</h3>
+      <Modal open={showCreateModal} title="Create user" dismissible={!creating} onClose={() => { setShowCreateModal(false); setNewPassword(''); }}>
+        <div className="p-5">
+          {actionError && <p role="alert" className="text-sm text-rose-700">{actionError}</p>}
             <p className="mt-1 text-xs text-slate-500">
               Minimum 12 characters with uppercase, lowercase, digit, and special character.
             </p>
             <form onSubmit={handleCreateUser} className="mt-4 space-y-3.5">
               <div>
-                <label className="block text-xs font-medium text-slate-700">Full Name</label>
+                <label htmlFor="add-user-name" className="block text-xs font-medium text-slate-700">Full Name</label>
                 <input
-                  type="text"
+                  id="add-user-name" data-initial-focus type="text" autoComplete="name"
                   required
                   value={newFullName}
                   onChange={(e) => setNewFullName(e.target.value)}
@@ -299,9 +300,9 @@ export function UsersRolesPage() {
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700">Email</label>
+                <label htmlFor="add-user-email" className="block text-xs font-medium text-slate-700">Email</label>
                 <input
-                  type="email"
+                  id="add-user-email" type="email" autoComplete="email"
                   required
                   value={newEmail}
                   onChange={(e) => setNewEmail(e.target.value)}
@@ -309,9 +310,9 @@ export function UsersRolesPage() {
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700">Initial Password</label>
+                <label htmlFor="add-user-password" className="block text-xs font-medium text-slate-700">Initial Password</label>
                 <input
-                  type="password"
+                  id="add-user-password" type="password" autoComplete="new-password"
                   required
                   minLength={12}
                   value={newPassword}
@@ -338,7 +339,7 @@ export function UsersRolesPage() {
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={() => setShowCreateModal(false)}
+                  disabled={creating} onClick={() => { setShowCreateModal(false); setNewPassword(''); }}
                   className="rounded-md border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
                 >
                   Cancel
@@ -352,17 +353,13 @@ export function UsersRolesPage() {
                 </button>
               </div>
             </form>
-          </div>
         </div>
-      )}
-
-      {/* Edit Roles Modal */}
-      {editingRolesFor && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
-          <div className="w-full max-w-md rounded-lg border border-slate-200 bg-white p-6">
-            <h3 className="text-base font-semibold text-slate-900">Update RBAC Roles</h3>
+      </Modal>
+      <Modal open={editingRolesFor !== null} title="Edit user roles" dismissible={!savingRoles} onClose={() => setEditingRolesFor(null)}>
+        <div className="p-5">
+          {actionError && <p role="alert" className="text-sm text-rose-700">{actionError}</p>}
             <p className="mt-1 text-xs text-slate-500">
-              Updating roles for <span className="font-mono">{editingRolesFor.email}</span> immediately invalidates existing active sessions.
+              Updating roles for <span className="font-mono">{editingRolesFor?.email}</span> immediately invalidates existing active sessions.
             </p>
             <form onSubmit={handleSaveRoles} className="mt-4 space-y-2">
               {roles.map((role) => (
@@ -379,7 +376,7 @@ export function UsersRolesPage() {
               <div className="flex justify-end gap-2 pt-4">
                 <button
                   type="button"
-                  onClick={() => setEditingRolesFor(null)}
+                  disabled={savingRoles} onClick={() => setEditingRolesFor(null)}
                   className="rounded-md border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
                 >
                   Cancel
@@ -393,9 +390,12 @@ export function UsersRolesPage() {
                 </button>
               </div>
             </form>
-          </div>
         </div>
-      )}
+      </Modal>
+      <ConfirmDialog open={deactivateTarget !== null} title="Deactivate account?" tone="danger" confirmLabel="Deactivate account"
+        description={`Deactivate access for ${deactivateTarget?.fullName ?? 'this user'} and revoke their existing sessions.`}
+        busy={busyUserId !== null} onCancel={() => setDeactivateTarget(null)}
+        onConfirm={() => { if (deactivateTarget) void handleToggleActive(deactivateTarget).finally(() => setDeactivateTarget(null)); }} />
     </div>
   );
 }

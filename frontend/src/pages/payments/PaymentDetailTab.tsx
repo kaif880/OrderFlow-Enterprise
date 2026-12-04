@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, ArrowLeft, Ban, CheckCircle2, Clock, RefreshCw, RotateCcw, Undo2 } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Timeline, TimelineEntry } from '../../components/ui/Timeline';
 import { ConfirmDialog } from '../../components/inventory/ConfirmDialog';
 import { PaymentStatusBadge } from '../../components/payments/PaymentStatusBadge';
 import { Card } from '../../components/ui/Card';
@@ -44,6 +45,7 @@ export function PaymentDetailTab({ onChanged }: { onChanged: () => void }) {
   const [retryScenario, setRetryScenario] = useState<SimulationScenario>('SUCCESS');
 
   const [refundOpen, setRefundOpen] = useState(false);
+  const [refundConfirmation, setRefundConfirmation] = useState(false);
   const [refundAmount, setRefundAmount] = useState('');
   const [refundReason, setRefundReason] = useState('Customer requested partial/full refund');
   const [refundKey, setRefundKey] = useState(() => newIdemKey('ref-ui'));
@@ -123,10 +125,11 @@ export function PaymentDetailTab({ onChanged }: { onChanged: () => void }) {
   };
 
   const handleRefundSubmit = async () => {
-    if (!payment) return;
+    if (!payment || !canPay) return;
     const numericAmt = Number(refundAmount);
     if (!Number.isFinite(numericAmt) || numericAmt <= 0) {
       setActionError('Enter a valid positive refund amount.');
+      setRefundConfirmation(false);
       return;
     }
     setBusy(true);
@@ -144,6 +147,7 @@ export function PaymentDetailTab({ onChanged }: { onChanged: () => void }) {
     } catch (err) {
       setActionError(err instanceof ApiClientError ? err.message : 'Refund failed.');
     } finally {
+      setRefundConfirmation(false);
       setBusy(false);
     }
   };
@@ -284,8 +288,9 @@ export function PaymentDetailTab({ onChanged }: { onChanged: () => void }) {
         <Card title="Issue Bounded Refund" subtitle={`Maximum refundable balance: ${payment.currency} ${Number(payment.refundableAmount).toFixed(2)}`}>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 text-xs">
             <div>
-              <label className="mb-1 block font-medium text-slate-700">Refund Amount ({payment.currency})</label>
+              <label htmlFor="refund-amount" className="mb-1 block font-medium text-slate-700">Refund Amount ({payment.currency})</label>
               <input
+                id="refund-amount"
                 type="number"
                 step="0.01"
                 min="0.01"
@@ -305,8 +310,9 @@ export function PaymentDetailTab({ onChanged }: { onChanged: () => void }) {
               />
             </div>
             <div>
-              <label className="mb-1 block font-medium text-slate-700">Refund Reason</label>
+              <label htmlFor="refund-reason" className="mb-1 block font-medium text-slate-700">Refund Reason</label>
               <input
+                id="refund-reason"
                 type="text"
                 value={refundReason}
                 maxLength={500}
@@ -327,10 +333,10 @@ export function PaymentDetailTab({ onChanged }: { onChanged: () => void }) {
             <button
               type="button"
               disabled={busy}
-              onClick={() => void handleRefundSubmit()}
+              onClick={() => setRefundConfirmation(true)}
               className="rounded bg-amber-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-amber-700 disabled:opacity-50"
             >
-              {busy ? 'Processing Refund...' : 'Confirm Refund'}
+              {busy ? 'Processing refund…' : 'Review refund'}
             </button>
           </div>
         </Card>
@@ -446,9 +452,9 @@ export function PaymentDetailTab({ onChanged }: { onChanged: () => void }) {
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Card title="Payment Status Timeline" subtitle="Auditable payment state transitions.">
-          <div className="space-y-3">
+          <Timeline label="Payment status history">
             {payment.statusHistory.map((h) => (
-              <div key={h.id} className="flex items-start gap-3 border-l-2 border-slate-200 pl-3 text-xs">
+              <TimelineEntry key={h.id}>
                 <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
                 <div className="flex-1">
                   <div className="flex flex-wrap items-center gap-1.5">
@@ -466,9 +472,9 @@ export function PaymentDetailTab({ onChanged }: { onChanged: () => void }) {
                   {h.reason && <div className="mt-1 text-slate-700">{h.reason}</div>}
                   <div className="mt-0.5 text-[11px] text-slate-500">Actor: {h.actorEmail ?? h.actorUserId ?? 'SYSTEM'}</div>
                 </div>
-              </div>
+              </TimelineEntry>
             ))}
-          </div>
+          </Timeline>
         </Card>
 
         <Card title="Persisted Operation Attempts & Refunds" subtitle="Pre-call operation intents and bounded retries.">
@@ -513,6 +519,10 @@ export function PaymentDetailTab({ onChanged }: { onChanged: () => void }) {
         onCancel={() => setConfirmAction(null)}
         onConfirm={() => void handleConfirmDialog()}
       />
+      <ConfirmDialog open={refundConfirmation && canRefund} title="Confirm refund" tone="danger"
+        description={`Refund ${payment.currency} ${refundAmount} for ${payment.paymentNumber}?`}
+        confirmLabel="Issue refund" busy={busy}
+        onCancel={() => setRefundConfirmation(false)} onConfirm={() => void handleRefundSubmit()} />
     </div>
   );
 }

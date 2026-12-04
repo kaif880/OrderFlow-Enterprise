@@ -5,8 +5,8 @@ interface LoadingStateProps {
 }
 
 export function LoadingState({
-  title = 'Loading live platform telemetry',
-  description = 'Querying API Gateway and registered microservice Actuator endpoints...',
+  title = 'Loading records…',
+  description,
   rows = 4,
 }: LoadingStateProps) {
   return (
@@ -18,7 +18,7 @@ export function LoadingState({
           <p className="text-xs text-slate-500">{description}</p>
         </div>
       </div>
-      <div className="space-y-2.5">
+      <div className="space-y-2.5" aria-hidden="true">
         {Array.from({ length: rows }).map((_, idx) => (
           <div key={idx} className="h-9 animate-pulse rounded border border-slate-100 bg-slate-100" />
         ))}

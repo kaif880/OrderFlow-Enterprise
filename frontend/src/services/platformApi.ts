@@ -24,8 +24,10 @@ interface AuthSessionBridge {
 }
 
 let sessionBridge: AuthSessionBridge | null = null;
+const inFlightReads = new Map<string, Promise<ApiResponse<unknown>>>();
 
 export function registerAuthSessionBridge(bridge: AuthSessionBridge | null): void {
+  inFlightReads.clear();
   sessionBridge = bridge;
 }
 
@@ -61,7 +63,27 @@ export interface RequestOptions {
   retryOnUnauthorized?: boolean;
 }
 
-export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<ApiResponse<T>> {
+export function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<ApiResponse<T>> {
+  const bridge = sessionBridge;
+  const token = bridge?.getAccessToken();
+  const canShare = token && !options.signal && !options.includeCsrf && options.body === undefined
+    && options.authenticated !== false && options.retryOnUnauthorized !== false
+    && (options.method === undefined || options.method === 'GET');
+  if (!canShare) return executeRequest<T>(path, options, bridge);
+
+  const key = JSON.stringify([token, path]);
+  const existing = inFlightReads.get(key);
+  if (existing) return existing as Promise<ApiResponse<T>>;
+  const request = executeRequest<T>(path, options, bridge);
+  inFlightReads.set(key, request);
+  const release = () => {
+    if (inFlightReads.get(key) === request) inFlightReads.delete(key);
+  };
+  void request.then(release, release);
+  return request;
+}
+
+async function executeRequest<T>(path: string, options: RequestOptions, bridge: AuthSessionBridge | null): Promise<ApiResponse<T>> {
   const {
     method = 'GET',
     body,
@@ -82,7 +104,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
       headers['Content-Type'] = 'application/json';
     }
     if (authenticated) {
-      const token = overrideToken ?? sessionBridge?.getAccessToken();
+      const token = overrideToken ?? bridge?.getAccessToken();
       if (token) {
         headers.Authorization = `Bearer ${token}`;
       }
@@ -113,12 +135,12 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
 
   let response = await execute();
 
-  if (response.status === 401 && authenticated && retryOnUnauthorized && sessionBridge) {
-    const refreshedToken = await sessionBridge.refreshAccessToken();
+  if (response.status === 401 && authenticated && retryOnUnauthorized && bridge === sessionBridge && bridge && !signal?.aborted) {
+    const refreshedToken = await bridge.refreshAccessToken();
     if (refreshedToken) {
       response = await execute(refreshedToken);
     } else {
-      sessionBridge.onSessionExpired();
+      bridge.onSessionExpired();
     }
   }
 
@@ -126,6 +148,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   try {
     payload = (await response.json()) as ApiResponse<T>;
   } catch {
+    signal?.throwIfAborted();
     throw new ApiClientError(
       `API Gateway returned non-JSON response (HTTP ${response.status})`,
       response.status

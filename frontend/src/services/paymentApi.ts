@@ -32,8 +32,8 @@ function buildQuery(params: Record<string, string | number | boolean | undefined
   return q ? `?${q}` : '';
 }
 
-export function fetchPaymentSummary(): Promise<ApiResponse<PaymentMetricsSummary>> {
-  return apiRequest<PaymentMetricsSummary>('/api/v1/payments/summary');
+export function fetchPaymentSummary(signal?: AbortSignal): Promise<ApiResponse<PaymentMetricsSummary>> {
+  return apiRequest<PaymentMetricsSummary>('/api/v1/payments/summary', { signal });
 }
 
 export function fetchSimulationCapabilities(): Promise<ApiResponse<SimulationCapabilities>> {
@@ -50,8 +50,8 @@ export function fetchPayments(query: {
   size?: number;
   sortBy?: string;
   sortDir?: 'asc' | 'desc';
-}): Promise<ApiResponse<PageResponse<PaymentSummaryRow>>> {
-  return apiRequest<PageResponse<PaymentSummaryRow>>(`/api/v1/payments${buildQuery(query)}`);
+}, signal?: AbortSignal): Promise<ApiResponse<PageResponse<PaymentSummaryRow>>> {
+  return apiRequest<PageResponse<PaymentSummaryRow>>(`/api/v1/payments${buildQuery(query)}`, { signal });
 }
 
 export function fetchPaymentDetail(paymentId: string): Promise<ApiResponse<PaymentDetailRecord>> {
