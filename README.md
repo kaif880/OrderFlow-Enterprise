@@ -2,7 +2,7 @@
 
 OrderFlow Enterprise is a production-oriented distributed microservices platform built with **Java 21**, **Spring Boot 3.4**, **Spring Cloud Gateway**, **PostgreSQL**, **Redis**, **RabbitMQ**, and a **React + TypeScript + Tailwind CSS** operational console.
 
-> **Current Stage:** Phase 6 — Event-Driven Architecture & Distributed Saga Orchestration Complete (building on Phase 1–5). Implements durable RabbitMQ topic & dead-letter exchanges (`orderflow.events.exchange`, `orderflow.dlx.exchange`), least-privilege per-service RabbitMQ credentials, persistent `OrderSagaCoordinator` (`saga_instances`, `saga_steps`, `saga_history`, `saga_compensations`), Transactional Outbox & Idempotent Inbox across Order, Inventory, Payment, and Notification services (`FOR UPDATE SKIP LOCKED`, publisher confirms, manual consumer ACKs, bounded retries + DLQs), `notification-service` persistent simulated/in-app delivery, `/api/v1/events/**` & `/api/v1/notifications/**` Gateway routing, and the Operations Console Event Monitor (`/events/**`).
+> **Current stage:** Phase 7 — Advanced Concurrency and Reliability. The Incidents and Reliability workspace (`/incidents`) shows persistent incidents, service health, circuit breaker state, and bulkhead capacity. Authorized operators can replay eligible Order Service events and retry Saga compensation with a recorded audit trail.
 
 ## Architecture Overview
 
@@ -146,7 +146,8 @@ npm run build
 - [Security Architecture (Phase 2)](docs/SECURITY_ARCHITECTURE.md)
 - [RBAC Permission Matrix](docs/RBAC_MATRIX.md)
 - [Authentication & Session Flows](docs/AUTHENTICATION_FLOW.md)
-- [Delivery Roadmap (Phases 1–6)](docs/ROADMAP.md)
+- [Delivery Roadmap](docs/ROADMAP.md)
+- [Failure Recovery and Audited Replay](docs/FAILURE_RECOVERY.md)
 - [Local Setup Guide](docs/LOCAL_SETUP.md)
 - [API & Error Conventions](docs/API_CONVENTIONS.md)
 - [Phase 1 Verification Report](docs/PHASE_01_REPORT.md)
@@ -154,3 +155,5 @@ npm run build
 - [Phase 3 Verification Report](docs/PHASE_03_REPORT.md)
 - [Phase 4 Verification Report](docs/PHASE_04_REPORT.md)
 - [Phase 5 Verification Report](docs/PHASE_05_REPORT.md)
+- [Phase 6 Verification Report](docs/PHASE_06_REPORT.md)
+- [Phase 7 Verification Report](docs/PHASE_07_REPORT.md)
