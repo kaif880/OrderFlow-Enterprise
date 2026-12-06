@@ -1,0 +1,148 @@
+rule_files: [alerts.yml]
+evaluation_interval: 15s
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'up{job="orderflow-services",service="auth-service",instance="auth:8081"}'
+        values: '0x8 1x9'
+      - series: 'http_server_requests_seconds_count{service="api-gateway",status="200",uri="/api/v1/orders"}'
+        values: '0+100x17'
+      - series: 'http_server_requests_seconds_count{service="api-gateway",status="500",uri="/api/v1/orders"}'
+        values: '0+20x7 140x9'
+      - series: 'http_server_requests_seconds_bucket{service="api-gateway",le="0.5",uri="/api/v1/orders"}'
+        values: '0+1x8 108+100x8'
+      - series: 'http_server_requests_seconds_bucket{service="api-gateway",le="1",uri="/api/v1/orders"}'
+        values: '0+100x17'
+      - series: 'http_server_requests_seconds_bucket{service="api-gateway",le="+Inf",uri="/api/v1/orders"}'
+        values: '0+100x17'
+      - series: 'rabbitmq_detailed_queue_messages{queue="orderflow.order.saga.queue"}'
+        values: '150x8 0x9'
+      - series: 'rabbitmq_detailed_queue_messages_ready{queue="orderflow.order.saga.dlq"}'
+        values: '2x8 0x9'
+      - series: 'orderflow_saga_stuck{service="order-service"}'
+        values: '1x8 0x9'
+      - series: 'orderflow_outbox_publish_failures_total{service="payment-service"}'
+        values: '0 0 0 0 1x13'
+      - series: 'hikaricp_connections_active{service="order-service",instance="order:8082",pool="test"}'
+        values: '10x8 1x9'
+      - series: 'hikaricp_connections_max{service="order-service",instance="order:8082",pool="test"}'
+        values: '10x17'
+      - series: 'hikaricp_connections_pending{service="order-service",instance="order:8082",pool="test"}'
+        values: '1x8 0x9'
+      - series: 'resilience4j_circuitbreaker_state{service="order-service",name="payment-service",state="open"}'
+        values: '1x8 0x9'
+      - series: 'orderflow_snapshot_up{service="order-service",source="outbox"}'
+        values: '0x8 1x9'
+      - series: 'orderflow_redis_up{service="auth-service"}'
+        values: '0x8 1x9'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: OrderFlowTargetUnavailable
+        exp_alerts:
+          - exp_labels: {job: orderflow-services, service: auth-service, instance: "auth:8081", severity: critical}
+            exp_annotations:
+              summary: A configured service or RabbitMQ scrape target is unavailable.
+              runbook: docs/ALERTING_RUNBOOK.md#target-unavailable
+      - eval_time: 15m
+        alertname: OrderFlowTargetUnavailable
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: OrderFlowHighHttpErrorRate
+        exp_alerts:
+          - exp_labels: {service: api-gateway, severity: warning}
+            exp_annotations:
+              summary: HTTP 5xx exceeds 5% over five minutes with at least 20 requests.
+              runbook: docs/ALERTING_RUNBOOK.md#http-errors
+      - eval_time: 15m
+        alertname: OrderFlowHighHttpErrorRate
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: OrderFlowHighHttpLatency
+        exp_alerts:
+          - exp_labels: {service: api-gateway, severity: warning}
+            exp_annotations:
+              summary: HTTP p95 exceeds 750 ms with at least 20 requests.
+              runbook: docs/ALERTING_RUNBOOK.md#http-latency
+      - eval_time: 15m
+        alertname: OrderFlowHighHttpLatency
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: OrderFlowQueueBacklog
+        exp_alerts:
+          - exp_labels: {queue: orderflow.order.saga.queue, severity: warning}
+            exp_annotations:
+              summary: A business queue has more than 100 ready and unacknowledged messages.
+              runbook: docs/ALERTING_RUNBOOK.md#queue-backlog
+      - eval_time: 15m
+        alertname: OrderFlowQueueBacklog
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: OrderFlowDeadLetter
+        exp_alerts:
+          - exp_labels: {queue: orderflow.order.saga.dlq, severity: warning}
+            exp_annotations:
+              summary: An OrderFlow dead-letter queue or recent consumer dead-letter disposition needs investigation.
+              runbook: docs/ALERTING_RUNBOOK.md#dead-letter
+      - eval_time: 15m
+        alertname: OrderFlowDeadLetter
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: OrderFlowStuckSaga
+        exp_alerts:
+          - exp_labels: {service: order-service, severity: critical}
+            exp_annotations:
+              summary: A workflow is overdue or needs manual intervention.
+              runbook: docs/ALERTING_RUNBOOK.md#stuck-saga
+      - eval_time: 15m
+        alertname: OrderFlowStuckSaga
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: OrderFlowOutboxPublishFailures
+        exp_alerts:
+          - exp_labels: {service: payment-service, severity: warning}
+            exp_annotations:
+              summary: A service attempted and failed to publish an outbox event within five minutes.
+              runbook: docs/ALERTING_RUNBOOK.md#outbox-publication
+      - eval_time: 15m
+        alertname: OrderFlowOutboxPublishFailures
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: OrderFlowDatabasePoolExhausted
+        exp_alerts:
+          - exp_labels: {service: order-service, instance: "order:8082", pool: test, severity: critical}
+            exp_annotations:
+              summary: A database pool is at least 95% utilized and requests are waiting for connections.
+              runbook: docs/ALERTING_RUNBOOK.md#pool-exhaustion
+      - eval_time: 15m
+        alertname: OrderFlowDatabasePoolExhausted
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: OrderFlowCircuitBreakerOpen
+        exp_alerts:
+          - exp_labels: {service: order-service, name: payment-service, state: open, severity: warning}
+            exp_annotations:
+              summary: A downstream circuit breaker is open or forced open.
+              runbook: docs/ALERTING_RUNBOOK.md#breaker-open
+      - eval_time: 15m
+        alertname: OrderFlowCircuitBreakerOpen
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: OrderFlowMetricSnapshotUnavailable
+        exp_alerts:
+          - exp_labels: {service: order-service, source: outbox, severity: warning}
+            exp_annotations:
+              summary: Durable metric sampling is unavailable for this source.
+              runbook: docs/ALERTING_RUNBOOK.md#snapshot-unavailable
+      - eval_time: 15m
+        alertname: OrderFlowMetricSnapshotUnavailable
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: OrderFlowRedisUnavailable
+        exp_alerts:
+          - exp_labels: {service: auth-service, severity: critical}
+            exp_annotations:
+              summary: The auth service cannot ping the shared Redis dependency.
+              runbook: docs/ALERTING_RUNBOOK.md#redis-unavailable
+      - eval_time: 15m
+        alertname: OrderFlowRedisUnavailable
+        exp_alerts: []

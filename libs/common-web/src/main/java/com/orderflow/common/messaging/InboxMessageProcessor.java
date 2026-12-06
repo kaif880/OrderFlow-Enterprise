@@ -8,6 +8,8 @@ import com.orderflow.common.contract.events.EventTypes;
 import com.orderflow.common.contract.events.MessagingTopology;
 import com.orderflow.common.contract.events.OrderFlowEventEnvelope;
 import com.rabbitmq.client.Channel;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
@@ -32,6 +34,8 @@ public class InboxMessageProcessor {
     private final ObjectMapper objectMapper;
     private final MessagingProperties properties;
     private final MessagingFailureCallback failureCallback;
+    private final Counter retryDeliveries;
+    private final Counter deadLetterDeliveries;
 
     public InboxMessageProcessor(
             InboxEventRepository inboxRepository,
@@ -40,11 +44,24 @@ public class InboxMessageProcessor {
             MessagingProperties properties,
             MessagingFailureCallback failureCallback
     ) {
+        this(inboxRepository, transactionTemplate, objectMapper, properties, failureCallback, null);
+    }
+
+    InboxMessageProcessor(
+            InboxEventRepository inboxRepository,
+            TransactionTemplate transactionTemplate,
+            ObjectMapper objectMapper,
+            MessagingProperties properties,
+            MessagingFailureCallback failureCallback,
+            MeterRegistry registry
+    ) {
         this.inboxRepository = inboxRepository;
         this.transactionTemplate = transactionTemplate;
         this.objectMapper = objectMapper;
         this.properties = properties;
         this.failureCallback = failureCallback;
+        this.retryDeliveries = registry == null ? null : registry.counter("orderflow.inbox.retries");
+        this.deadLetterDeliveries = registry == null ? null : registry.counter("orderflow.inbox.dead.letters");
     }
 
     public <T> void process(
@@ -76,6 +93,9 @@ public class InboxMessageProcessor {
             log.warn("Invalid or unsafe event on consumer {}, routing to DLQ: {}", consumerName, parseEx.getClass().getSimpleName());
             reportPoison(null, null, "Malformed or unsafe event envelope");
             channel.basicNack(deliveryTag, false, false);
+            if (deadLetterDeliveries != null) {
+                deadLetterDeliveries.increment();
+            }
             return;
         }
 
@@ -109,6 +129,10 @@ public class InboxMessageProcessor {
             channel.basicAck(deliveryTag, false);
         } else {
             channel.basicNack(deliveryTag, false, outcome != InboxStatus.DEAD_LETTERED);
+            Counter delivery = outcome == InboxStatus.DEAD_LETTERED ? deadLetterDeliveries : retryDeliveries;
+            if (delivery != null) {
+                delivery.increment();
+            }
         }
     }
 

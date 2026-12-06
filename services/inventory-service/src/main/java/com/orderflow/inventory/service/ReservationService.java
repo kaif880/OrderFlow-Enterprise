@@ -25,6 +25,8 @@ import com.orderflow.inventory.repository.StockReservationRepository;
 import com.orderflow.inventory.repository.WarehouseRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import io.micrometer.core.instrument.MeterRegistry;
+import org.springframework.beans.factory.ObjectProvider;
 import org.slf4j.MDC;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
@@ -55,6 +57,7 @@ public class ReservationService implements InventoryReservationPort {
     private final InventoryProperties inventoryProperties;
     private final InventoryCacheService cacheService;
     private final TransactionTemplate transactionTemplate;
+    private final MeterRegistry metrics;
 
     public ReservationService(
             ProductRepository productRepository,
@@ -64,7 +67,8 @@ public class ReservationService implements InventoryReservationPort {
             StockMovementRepository movementRepository,
             InventoryProperties inventoryProperties,
             InventoryCacheService cacheService,
-            PlatformTransactionManager transactionManager
+            PlatformTransactionManager transactionManager,
+            ObjectProvider<MeterRegistry> registry
     ) {
         this.productRepository = productRepository;
         this.warehouseRepository = warehouseRepository;
@@ -74,6 +78,7 @@ public class ReservationService implements InventoryReservationPort {
         this.inventoryProperties = inventoryProperties;
         this.cacheService = cacheService;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
+        this.metrics = registry.getIfAvailable();
     }
 
     @Override
@@ -88,15 +93,27 @@ public class ReservationService implements InventoryReservationPort {
                 throw new BusinessException(ErrorCode.INTERNAL_ERROR, "Reservation transaction yielded no result");
             }
             return response;
+        } catch (BusinessException ex) {
+            if (ex.getErrorCode().getHttpStatus() < 500) {
+                countRejection(ex.getErrorCode());
+            }
+            throw ex;
         } catch (DataIntegrityViolationException ex) {
             // Concurrent identical idempotencyKey insert collided on uk_stock_reservations_idempotency_key;
             // stock updates in the colliding tx rolled back cleanly, so inspect committed winner record.
             StockReservation winner = reservationRepository.findByIdempotencyKey(idempotencyKey)
                     .orElseThrow(() -> ex);
             if (!winner.getRequestHash().equals(requestHash)) {
+                countRejection(ErrorCode.CONFLICT);
                 throw new BusinessException(ErrorCode.CONFLICT, "Idempotency key already used with different reservation payload");
             }
             return InventoryMappers.toReservation(winner);
+        }
+    }
+
+    private void countRejection(ErrorCode reason) {
+        if (metrics != null) {
+            metrics.counter("orderflow.inventory.reservation.rejections", "reason", reason.name()).increment();
         }
     }
 

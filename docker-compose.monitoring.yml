@@ -1,0 +1,103 @@
+services:
+  prometheus:
+    image: prom/prometheus:v3.13.3
+    profiles: [monitoring]
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --web.config.file=/run/secrets/prometheus_web
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+      - --storage.tsdb.retention.size=512MB
+    volumes:
+      - ${ORDERFLOW_MONITORING_RUNTIME:-./.local/monitoring}/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus_data:/prometheus
+    secrets: [metrics_scrape_key, prometheus_web]
+    mem_limit: 220m
+    cap_drop: [ALL]
+    networks:
+      monitoring-private:
+      orderflow-network:
+
+  grafana-db:
+    image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+    profiles: [monitoring]
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: grafana
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/grafana_db_admin_password
+    command: ["postgres", "-c", "max_connections=25", "-c", "shared_buffers=24MB"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "grafana", "-d", "grafana"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    volumes:
+      - grafana_db_data:/var/lib/postgresql/data
+      - ./monitoring/grafana/init-db.sql:/docker-entrypoint-initdb.d/01-grafana.sql:ro
+    secrets: [grafana_db_password, grafana_db_admin_password]
+    mem_limit: 180m
+    networks: [monitoring-private]
+
+  grafana:
+    image: grafana/grafana:13.2.0
+    profiles: [monitoring]
+    restart: unless-stopped
+    environment:
+      GOMAXPROCS: "2"
+      GF_SECURITY_ADMIN_USER: ${ORDERFLOW_GRAFANA_ADMIN_USER:-orderflow-monitoring-admin}
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_admin_password
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_DATABASE_TYPE: postgres
+      GF_DATABASE_HOST: grafana-db:5432
+      GF_DATABASE_NAME: grafana
+      GF_DATABASE_USER: grafana
+      GF_DATABASE_PASSWORD__FILE: /run/secrets/grafana_db_password
+      GF_DATABASE_SSL_MODE: disable
+      GF_DATABASE_MAX_OPEN_CONN: "12"
+      GF_DATABASE_MAX_IDLE_CONN: "4"
+      GF_ANALYTICS_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+    ports:
+      - "127.0.0.1:${ORDERFLOW_GRAFANA_PORT:-3001}:3000"
+    depends_on:
+      grafana-db:
+        condition: service_healthy
+    secrets: [grafana_admin_password, grafana_db_password]
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./monitoring/grafana/provisioning/dashboards/orderflow.yml:/etc/grafana/provisioning/dashboards/orderflow.yml:ro
+      - ${ORDERFLOW_MONITORING_RUNTIME:-./.local/monitoring}/datasource.yml:/etc/grafana/provisioning/datasources/orderflow.yml:ro
+      - ./monitoring/grafana/dashboards:/var/lib/orderflow-dashboards:ro
+    mem_limit: 320m
+    cap_drop: [ALL]
+    networks: [monitoring-private, monitoring-ingress]
+
+secrets:
+  metrics_scrape_key:
+    file: ${ORDERFLOW_MONITORING_RUNTIME:-./.local/monitoring}/metrics-scrape-key
+  grafana_admin_password:
+    file: ${ORDERFLOW_MONITORING_RUNTIME:-./.local/monitoring}/grafana-admin-password
+  grafana_db_password:
+    file: ${ORDERFLOW_MONITORING_RUNTIME:-./.local/monitoring}/grafana-db-password
+  grafana_db_admin_password:
+    file: ${ORDERFLOW_MONITORING_RUNTIME:-./.local/monitoring}/grafana-db-admin-password
+  prometheus_web:
+    file: ${ORDERFLOW_MONITORING_RUNTIME:-./.local/monitoring}/prometheus-web.yml
+
+volumes:
+  prometheus_data:
+  grafana_data:
+  grafana_db_data:
+
+networks:
+  monitoring-private:
+    internal: true
+  monitoring-ingress:
+    driver: bridge

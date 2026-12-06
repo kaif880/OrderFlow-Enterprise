@@ -1,0 +1,44 @@
+{
+  "uid": "orderflow-payments",
+  "title": "OrderFlow · Payment Reliability",
+  "description": "Durable authorization, capture, refund and order-sync outcome counts.",
+  "tags": ["orderflow","observability"],
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": false,
+  "time": {"from":"now-30m","to":"now"},
+  "refresh": "30s",
+  "links": [{"title":"OrderFlow dashboards","type":"dashboards","tags":["orderflow"],"asDropdown":true,"includeVars":false,"keepTime":true}],
+  "panels": [
+    {
+      "id": 1,
+      "title": "Attempts by outcome",
+      "type": "timeseries",
+      "datasource": {"type":"prometheus","uid":"orderflow-prometheus"},
+      "gridPos": {"h":8,"w":12,"x":0,"y":0},
+      "fieldConfig": {"defaults":{"unit":"short","min":0,"noValue":"No samples"}},
+      "targets": [{"datasource":{"type":"prometheus","uid":"orderflow-prometheus"},"expr":"sum by(status) (orderflow_payment_attempts)","legendFormat":"{{status}}","refId":"A","range":true}],
+      "options": {"legend":{"showLegend":true,"displayMode":"list","placement":"bottom"},"tooltip":{"mode":"multi","sort":"desc"}}
+    },
+    {
+      "id": 2,
+      "title": "Attempts by operation",
+      "type": "timeseries",
+      "datasource": {"type":"prometheus","uid":"orderflow-prometheus"},
+      "gridPos": {"h":8,"w":12,"x":12,"y":0},
+      "fieldConfig": {"defaults":{"unit":"short","min":0,"noValue":"No samples"}},
+      "targets": [{"datasource":{"type":"prometheus","uid":"orderflow-prometheus"},"expr":"sum by(operation) (orderflow_payment_attempts)","legendFormat":"{{operation}}","refId":"A","range":true}],
+      "options": {"legend":{"showLegend":true,"displayMode":"list","placement":"bottom"},"tooltip":{"mode":"multi","sort":"desc"}}
+    },
+    {
+      "id": 3,
+      "title": "Compensating refunds by outcome",
+      "type": "timeseries",
+      "datasource": {"type":"prometheus","uid":"orderflow-prometheus"},
+      "gridPos": {"h":8,"w":24,"x":0,"y":8},
+      "fieldConfig": {"defaults":{"unit":"short","min":0,"noValue":"No samples"}},
+      "targets": [{"datasource":{"type":"prometheus","uid":"orderflow-prometheus"},"expr":"orderflow_payment_compensations","legendFormat":"{{status}}","refId":"A","range":true}],
+      "options": {"legend":{"showLegend":true,"displayMode":"list","placement":"bottom"},"tooltip":{"mode":"multi","sort":"desc"}}
+    }
+  ]
+}

@@ -15,6 +15,16 @@ logging:
   config: classpath:orderflow-logback.xml
 
 management:
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+      minimum-expected-value:
+        http.server.requests: 5ms
+      maximum-expected-value:
+        http.server.requests: 10s
+      slo:
+        http.server.requests: 50ms,100ms,250ms,500ms,1s,2s,5s
   endpoints:
     web:
       exposure:

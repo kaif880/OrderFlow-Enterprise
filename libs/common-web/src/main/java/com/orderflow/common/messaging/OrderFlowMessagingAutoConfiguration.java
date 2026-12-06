@@ -2,6 +2,10 @@ package com.orderflow.common.messaging;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.orderflow.common.contract.events.MessagingTopology;
+import com.orderflow.common.metrics.SnapshotMeters;
+import com.orderflow.common.metrics.SnapshotMeters.Reading;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Tags;
 import jakarta.persistence.EntityManager;
 import org.springframework.amqp.core.AcknowledgeMode;
 import org.springframework.amqp.core.Binding;
@@ -24,6 +28,9 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.transaction.support.TransactionTemplate;
+
+import java.util.List;
+import java.util.Map;
 
 /**
  * Shared RabbitMQ durable topology, publisher-confirm {@link RabbitTemplate},
@@ -211,6 +218,16 @@ public class OrderFlowMessagingAutoConfiguration {
     }
 
     @Bean
+    public SnapshotMeters outboxBacklogMeters(OutboxEventRepository repository) {
+        return new SnapshotMeters("outbox", List.of(
+                new Reading("orderflow.outbox.backlog", "pending", Tags.empty()),
+                new Reading("orderflow.outbox.terminal", "terminal", Tags.empty())),
+                () -> Map.of("pending", (double) repository.countByStatusIn(List.of(
+                                OutboxStatus.PENDING, OutboxStatus.FAILED_RETRYABLE, OutboxStatus.IN_PROGRESS)),
+                        "terminal", (double) repository.countByStatus(OutboxStatus.FAILED_TERMINAL)));
+    }
+
+    @Bean
     @ConditionalOnMissingBean
     public OutboxPublisherService outboxPublisherService(
             OutboxEventRepository repository,
@@ -218,7 +235,8 @@ public class OrderFlowMessagingAutoConfiguration {
             TransactionTemplate transactionTemplate,
             RabbitTemplate rabbitTemplate,
             MessagingProperties properties,
-            ObjectProvider<MessagingFailureCallback> failureCallbackProvider
+            ObjectProvider<MessagingFailureCallback> failureCallbackProvider,
+            ObjectProvider<MeterRegistry> registry
     ) {
         rabbitTemplate.setMandatory(true);
         return new OutboxPublisherService(
@@ -227,7 +245,8 @@ public class OrderFlowMessagingAutoConfiguration {
                 transactionTemplate,
                 rabbitTemplate,
                 properties,
-                failureCallbackProvider.getIfAvailable()
+                failureCallbackProvider.getIfAvailable(),
+                registry.getIfAvailable()
         );
     }
 
@@ -238,14 +257,16 @@ public class OrderFlowMessagingAutoConfiguration {
             TransactionTemplate transactionTemplate,
             ObjectMapper objectMapper,
             MessagingProperties properties,
-            ObjectProvider<MessagingFailureCallback> failureCallbackProvider
+            ObjectProvider<MessagingFailureCallback> failureCallbackProvider,
+            ObjectProvider<MeterRegistry> registry
     ) {
         return new InboxMessageProcessor(
                 inboxRepository,
                 transactionTemplate,
                 objectMapper,
                 properties,
-                failureCallbackProvider.getIfAvailable()
+                failureCallbackProvider.getIfAvailable(),
+                registry.getIfAvailable()
         );
     }
 }

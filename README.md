@@ -131,6 +131,10 @@ npm run lint
 npm run build
 ```
 
+## Optional monitoring
+
+Phase 9 provisions Prometheus and seven Grafana dashboards with the optional `monitoring` Compose profile. Grafana uses loopback port **3001** and Prometheus remains private. The Admin **Monitoring** workspace links to Grafana and shows live service health. Follow the [observability setup](docs/OBSERVABILITY_ARCHITECTURE.md) to generate local credentials and enable scraping.
+
 ## Documentation Index
 
 - [Architecture Specification](docs/ARCHITECTURE.md)
@@ -160,3 +164,7 @@ npm run build
 - [Design System](docs/DESIGN_SYSTEM.md)
 - [Frontend Architecture](docs/FRONTEND_ARCHITECTURE.md)
 - [Phase 8 Verification Report](docs/PHASE_08_REPORT.md)
+- [Observability Architecture and Setup](docs/OBSERVABILITY_ARCHITECTURE.md)
+- [Metrics Catalog](docs/METRICS_CATALOG.md)
+- [Alerting Runbook](docs/ALERTING_RUNBOOK.md)
+- [Phase 9 Verification Report](docs/PHASE_09_REPORT.md)

@@ -41,6 +41,10 @@ void test('domain module visibility respects least-privilege RBAC boundaries', (
   assert.equal(hasAllowedRole(['OPERATIONS_MANAGER'], MODULE_ALLOWED_ROLES['audit-logs']), true);
   assert.equal(hasAllowedRole(['INVENTORY_MANAGER'], MODULE_ALLOWED_ROLES['audit-logs']), false);
   assert.equal(hasAllowedRole(['VIEWER'], MODULE_ALLOWED_ROLES.overview), true);
+  assert.equal(hasAllowedRole(['ADMIN'], MODULE_ALLOWED_ROLES.monitoring), true);
+  for (const role of ['VIEWER', 'OPERATIONS_MANAGER', 'INVENTORY_MANAGER', 'FINANCE_MANAGER']) {
+    assert.equal(hasAllowedRole([role], MODULE_ALLOWED_ROLES.monitoring), false);
+  }
   assert.equal(hasAllowedRole(['VIEWER'], undefined), true);
 });
 

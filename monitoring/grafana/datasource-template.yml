@@ -1,0 +1,16 @@
+apiVersion: 1
+datasources:
+  - name: OrderFlow Prometheus
+    type: prometheus
+    uid: orderflow-prometheus
+    url: http://prometheus:9090
+    access: proxy
+    isDefault: true
+    editable: false
+    basicAuth: true
+    basicAuthUser: metrics-reader
+    secureJsonData:
+      basicAuthPassword: "__PROMETHEUS_READER__"
+    jsonData:
+      httpMethod: POST
+      timeInterval: 15s

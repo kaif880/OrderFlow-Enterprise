@@ -1,0 +1,74 @@
+{
+  "uid": "orderflow-overview",
+  "title": "OrderFlow · Platform Overview",
+  "description": "Fleet availability, browser/API request load and shared dependencies.",
+  "tags": ["orderflow","observability"],
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": false,
+  "time": {"from":"now-30m","to":"now"},
+  "refresh": "30s",
+  "links": [{"title":"OrderFlow dashboards","type":"dashboards","tags":["orderflow"],"asDropdown":true,"includeVars":false,"keepTime":true}],
+  "panels": [
+    {
+      "id": 1,
+      "title": "Scrape availability",
+      "type": "stat",
+      "datasource": {"type":"prometheus","uid":"orderflow-prometheus"},
+      "gridPos": {"h":4,"w":8,"x":0,"y":0},
+      "fieldConfig": {"defaults":{"unit":"percentunit","min":0,"noValue":"No samples","max":1,"thresholds":{"mode":"absolute","steps":[{"color":"red","value":null},{"color":"green","value":1}]}}},
+      "targets": [{"datasource":{"type":"prometheus","uid":"orderflow-prometheus"},"expr":"avg(up{job=\"orderflow-services\"})","legendFormat":"Fleet","refId":"A","instant":true,"range":false}],
+      "options": {"reduceOptions":{"calcs":["lastNotNull"],"values":false},"graphMode":"none","colorMode":"value"}
+    },
+    {
+      "id": 2,
+      "title": "Service targets",
+      "type": "stat",
+      "datasource": {"type":"prometheus","uid":"orderflow-prometheus"},
+      "gridPos": {"h":4,"w":8,"x":8,"y":0},
+      "fieldConfig": {"defaults":{"unit":"short","min":0,"noValue":"No samples","thresholds":{"mode":"absolute","steps":[{"color":"red","value":null},{"color":"green","value":6}]}}},
+      "targets": [{"datasource":{"type":"prometheus","uid":"orderflow-prometheus"},"expr":"sum(up{job=\"orderflow-services\"})","legendFormat":"Reachable","refId":"A","instant":true,"range":false}],
+      "options": {"reduceOptions":{"calcs":["lastNotNull"],"values":false},"graphMode":"none","colorMode":"value"}
+    },
+    {
+      "id": 3,
+      "title": "Redis",
+      "type": "stat",
+      "datasource": {"type":"prometheus","uid":"orderflow-prometheus"},
+      "gridPos": {"h":4,"w":8,"x":16,"y":0},
+      "fieldConfig": {"defaults":{"unit":"short","min":0,"noValue":"No samples","thresholds":{"mode":"absolute","steps":[{"color":"red","value":null},{"color":"green","value":1}]}}},
+      "targets": [{"datasource":{"type":"prometheus","uid":"orderflow-prometheus"},"expr":"orderflow_redis_up","legendFormat":"1 = reachable","refId":"A","instant":true,"range":false}],
+      "options": {"reduceOptions":{"calcs":["lastNotNull"],"values":false},"graphMode":"none","colorMode":"value"}
+    },
+    {
+      "id": 4,
+      "title": "HTTP request rate",
+      "type": "timeseries",
+      "datasource": {"type":"prometheus","uid":"orderflow-prometheus"},
+      "gridPos": {"h":8,"w":12,"x":0,"y":4},
+      "fieldConfig": {"defaults":{"unit":"reqps","min":0,"noValue":"No samples"}},
+      "targets": [{"datasource":{"type":"prometheus","uid":"orderflow-prometheus"},"expr":"sum by(service) (rate(http_server_requests_seconds_count{uri!~\"/actuator.*\"}[5m]))","legendFormat":"{{service}}","refId":"A","range":true}],
+      "options": {"legend":{"showLegend":true,"displayMode":"list","placement":"bottom"},"tooltip":{"mode":"multi","sort":"desc"}}
+    },
+    {
+      "id": 5,
+      "title": "HTTP 5xx ratio",
+      "type": "timeseries",
+      "datasource": {"type":"prometheus","uid":"orderflow-prometheus"},
+      "gridPos": {"h":8,"w":12,"x":12,"y":4},
+      "fieldConfig": {"defaults":{"unit":"percentunit","min":0,"noValue":"No samples","max":1}},
+      "targets": [{"datasource":{"type":"prometheus","uid":"orderflow-prometheus"},"expr":"sum by(service) (rate(http_server_requests_seconds_count{uri!~\"/actuator.*\",status=~\"5..\"}[5m])) / on(service) clamp_min(sum by(service) (rate(http_server_requests_seconds_count{uri!~\"/actuator.*\"}[5m])), 0.001)","legendFormat":"{{service}}","refId":"A","range":true}],
+      "options": {"legend":{"showLegend":true,"displayMode":"list","placement":"bottom"},"tooltip":{"mode":"multi","sort":"desc"}}
+    },
+    {
+      "id": 6,
+      "title": "Current firing alerts",
+      "type": "timeseries",
+      "datasource": {"type":"prometheus","uid":"orderflow-prometheus"},
+      "gridPos": {"h":8,"w":24,"x":0,"y":12},
+      "fieldConfig": {"defaults":{"unit":"short","min":0,"noValue":"No samples"}},
+      "targets": [{"datasource":{"type":"prometheus","uid":"orderflow-prometheus"},"expr":"sum by(alertname) (ALERTS{alertstate=\"firing\"})","legendFormat":"{{alertname}}","refId":"A","range":true}],
+      "options": {"legend":{"showLegend":true,"displayMode":"list","placement":"bottom"},"tooltip":{"mode":"multi","sort":"desc"}}
+    }
+  ]
+}

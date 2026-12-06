@@ -27,6 +27,9 @@ import org.springframework.security.oauth2.jwt.NimbusReactiveJwtDecoder;
 import org.springframework.security.oauth2.jwt.ReactiveJwtDecoder;
 import org.springframework.security.oauth2.server.resource.authentication.ReactiveJwtAuthenticationConverter;
 import org.springframework.security.web.server.SecurityWebFilterChain;
+import com.orderflow.common.contract.MetricsScrapeAccess;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.security.web.server.util.matcher.ServerWebExchangeMatcher.MatchResult;
 import org.springframework.security.web.server.context.NoOpServerSecurityContextRepository;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.reactive.CorsConfigurationSource;
@@ -99,6 +102,7 @@ public class SecurityConfig {
 
     @Bean
     public SecurityWebFilterChain springSecurityFilterChain(
+            @Value("${orderflow.monitoring.scrape-key:}") String scrapeKey,
             ServerHttpSecurity http,
             GatewayResponseHelper responseHelper,
             CorsConfigurationSource corsConfigurationSource,
@@ -169,6 +173,11 @@ public class SecurityConfig {
                 )
                 .authorizeExchange(exchanges -> exchanges
                         .pathMatchers(HttpMethod.OPTIONS, "/**").permitAll()
+                        .matchers(exchange -> MetricsScrapeAccess.permits(
+                                exchange.getRequest().getMethod().name(),
+                                exchange.getRequest().getURI().getRawPath(),
+                                exchange.getRequest().getHeaders().get(MetricsScrapeAccess.HEADER), scrapeKey)
+                                ? MatchResult.match() : MatchResult.notMatch()).permitAll()
                         .pathMatchers(
                                 "/actuator/health",
                                 "/actuator/health/liveness",
@@ -192,6 +201,7 @@ public class SecurityConfig {
                         ).denyAll()
                         .pathMatchers(
                                 "/api/v1/auth/admin/**",
+                                "/api/v1/platform/monitoring",
                                 "/actuator/**",
                                 "/v3/api-docs/**",
                                 "/swagger-ui/**",

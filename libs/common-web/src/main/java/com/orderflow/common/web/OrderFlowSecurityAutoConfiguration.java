@@ -1,6 +1,9 @@
 package com.orderflow.common.web;
 
 import com.orderflow.common.contract.PemKeyUtils;
+import com.orderflow.common.contract.MetricsScrapeAccess;
+import org.springframework.beans.factory.annotation.Value;
+import java.util.Collections;
 import com.orderflow.common.web.security.OrderFlowJwtProperties;
 import com.orderflow.common.web.security.OrderFlowJwtValidators;
 import com.orderflow.common.web.security.RedisTokenRevocationChecker;
@@ -107,6 +110,7 @@ public class OrderFlowSecurityAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean(SecurityFilterChain.class)
     public SecurityFilterChain defaultServiceSecurityFilterChain(
+            @Value("${orderflow.monitoring.scrape-key:}") String scrapeKey,
             HttpSecurity http,
             JsonSecurityErrorHandler securityErrorHandler
     ) throws Exception {
@@ -128,6 +132,9 @@ public class OrderFlowSecurityAutoConfiguration {
                 )
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
+                        .requestMatchers(request -> MetricsScrapeAccess.permits(
+                                request.getMethod(), request.getRequestURI(),
+                                Collections.list(request.getHeaders(MetricsScrapeAccess.HEADER)), scrapeKey)).permitAll()
                         .requestMatchers(
                                 "/actuator/health",
                                 "/actuator/health/liveness",

@@ -169,8 +169,19 @@ class Phase7InventoryResilienceIntegrationTest {
         assertThat(inbox).isNotNull();
         assertThat(inbox.getStatus()).isEqualTo(InboxStatus.PROCESSED);
         assertThat(reservationRepository.findById(resB.id()).orElseThrow().getStatus()).isEqualTo(ReservationStatus.CONFIRMED);
-        assertThat(outboxRepository.findBySagaIdOrderByCreatedAtAsc(sagaId))
-                .anyMatch(o -> EventTypes.INVENTORY_CONFIRMATION_COMPLETED.equals(o.getEventType()) && o.getStatus() == OutboxStatus.PUBLISHED);
+        // The inbox transaction commits before the independent outbox publisher receives a broker confirm.
+        long publicationDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
+        boolean published = false;
+        while (System.nanoTime() < publicationDeadline) {
+            published = outboxRepository.findBySagaIdOrderByCreatedAtAsc(sagaId).stream()
+                    .anyMatch(o -> EventTypes.INVENTORY_CONFIRMATION_COMPLETED.equals(o.getEventType())
+                            && o.getStatus() == OutboxStatus.PUBLISHED);
+            if (published) {
+                break;
+            }
+            Thread.sleep(150);
+        }
+        assertThat(published).as("confirmation reply published after a broker confirm").isTrue();
 
         // 2. Concurrent confirm vs release vs expiration race on the same reservation -> exactly one terminal winner & stock integrity!
         var raceRes = reservationService.reserve(new ReserveStockRequest(prodA.getId(), wh.getId(), 5, "race-res-" + UUID.randomUUID(), "ORD-RACE", 15), actor);

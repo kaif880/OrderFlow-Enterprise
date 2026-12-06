@@ -19,6 +19,7 @@ const workspaces: { path: string; module: string; Page: ComponentType }[] = [
   { path: '/incidents/*', module: 'incidents', Page: lazy(() => import('./pages/incidents/IncidentsWorkspacePage').then((m) => ({ default: m.IncidentsWorkspacePage }))) },
   { path: '/audit-logs', module: 'audit-logs', Page: lazy(() => import('./pages/AuditLogsPage').then((m) => ({ default: m.AuditLogsPage }))) },
   { path: '/users-roles', module: 'users-roles', Page: lazy(() => import('./pages/UsersRolesPage').then((m) => ({ default: m.UsersRolesPage }))) },
+  { path: '/monitoring', module: 'monitoring', Page: lazy(() => import('./pages/MonitoringPage').then((m) => ({ default: m.MonitoringPage }))) },
   { path: '/settings', module: 'settings', Page: lazy(() => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage }))) },
 ];
 

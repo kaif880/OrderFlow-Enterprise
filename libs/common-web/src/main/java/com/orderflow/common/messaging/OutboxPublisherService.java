@@ -3,6 +3,8 @@ package com.orderflow.common.messaging;
 import com.orderflow.common.contract.events.EventSensitiveDataGuard;
 import com.orderflow.common.contract.events.EventTypes;
 import com.orderflow.common.contract.events.MessagingTopology;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.persistence.EntityManager;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -36,6 +38,7 @@ public class OutboxPublisherService {
     private final RabbitTemplate rabbitTemplate;
     private final MessagingProperties properties;
     private final MessagingFailureCallback failureCallback;
+    private final Counter publishFailures;
 
     public OutboxPublisherService(
             OutboxEventRepository repository,
@@ -55,12 +58,25 @@ public class OutboxPublisherService {
             MessagingProperties properties,
             MessagingFailureCallback failureCallback
     ) {
+        this(repository, entityManager, transactionTemplate, rabbitTemplate, properties, failureCallback, null);
+    }
+
+    OutboxPublisherService(
+            OutboxEventRepository repository,
+            EntityManager entityManager,
+            TransactionTemplate transactionTemplate,
+            RabbitTemplate rabbitTemplate,
+            MessagingProperties properties,
+            MessagingFailureCallback failureCallback,
+            MeterRegistry registry
+    ) {
         this.repository = repository;
         this.entityManager = entityManager;
         this.transactionTemplate = transactionTemplate;
         this.rabbitTemplate = rabbitTemplate;
         this.properties = properties;
         this.failureCallback = failureCallback;
+        this.publishFailures = registry == null ? null : registry.counter("orderflow.outbox.publish.failures");
     }
 
     @Scheduled(fixedDelayString = "${orderflow.messaging.outbox-poll-interval-ms:1500}")
@@ -85,6 +101,9 @@ public class OutboxPublisherService {
             try {
                 publishSingle(item);
             } catch (Exception ex) {
+                if (publishFailures != null) {
+                    publishFailures.increment();
+                }
                 log.warn("Outbox publish failed [eventId={}, type={}, routingKey={}]: {}",
                         item.getEventId(), item.getEventType(), item.getRoutingKey(), ex.getClass().getSimpleName());
                 String error = ex instanceof IllegalArgumentException ? "Event rejected by sensitive data guard" : ex.getMessage();

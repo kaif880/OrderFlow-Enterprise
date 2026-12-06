@@ -26,6 +26,9 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.web.SecurityFilterChain;
+import com.orderflow.common.contract.MetricsScrapeAccess;
+import org.springframework.beans.factory.annotation.Value;
+import java.util.Collections;
 import org.springframework.security.web.access.AccessDeniedHandler;
 
 import java.io.IOException;
@@ -56,6 +59,7 @@ public class AuthSecurityConfig {
 
     @Bean
     public SecurityFilterChain authSecurityFilterChain(
+            @Value("${orderflow.monitoring.scrape-key:}") String scrapeKey,
             HttpSecurity http,
             JsonSecurityErrorHandler jsonSecurityErrorHandler,
             SecurityAuditService securityAuditService
@@ -85,6 +89,9 @@ public class AuthSecurityConfig {
                 )
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
+                        .requestMatchers(request -> MetricsScrapeAccess.permits(
+                                request.getMethod(), request.getRequestURI(),
+                                Collections.list(request.getHeaders(MetricsScrapeAccess.HEADER)), scrapeKey)).permitAll()
                         .requestMatchers(
                                 "/actuator/health",
                                 "/actuator/health/liveness",

@@ -11,6 +11,7 @@ export const MODULE_ALLOWED_ROLES: Record<string, RoleName[]> = {
   incidents: ['ADMIN', 'OPERATIONS_MANAGER', 'INVENTORY_MANAGER'],
   'audit-logs': ['ADMIN', 'OPERATIONS_MANAGER', 'FINANCE_MANAGER'],
   'users-roles': ['ADMIN'],
+  monitoring: ['ADMIN'],
   settings: ['ADMIN', 'OPERATIONS_MANAGER'],
 };
 

@@ -8,6 +8,7 @@ spring:
         response-timeout: 8s
       default-filters:
         - DedupeResponseHeader=Access-Control-Allow-Credentials Access-Control-Allow-Origin
+        - RemoveRequestHeader=X-OrderFlow-Metrics-Key
       routes:
         - id: auth-service-api
           uri: http://${ORDERFLOW_AUTH_HOST:localhost}:${ORDERFLOW_AUTH_PORT:8081}
@@ -144,6 +145,16 @@ server:
   shutdown: graceful
 
 management:
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+      minimum-expected-value:
+        http.server.requests: 5ms
+      maximum-expected-value:
+        http.server.requests: 10s
+      slo:
+        http.server.requests: 50ms,100ms,250ms,500ms,1s,2s,5s
   endpoints:
     web:
       exposure:

@@ -1,0 +1,74 @@
+{
+  "uid": "orderflow-resources",
+  "title": "OrderFlow · JVM and Database Resources",
+  "description": "JVM/GC telemetry and PostgreSQL connection pressure reported by the service pools.",
+  "tags": ["orderflow","observability"],
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": false,
+  "time": {"from":"now-30m","to":"now"},
+  "refresh": "30s",
+  "links": [{"title":"OrderFlow dashboards","type":"dashboards","tags":["orderflow"],"asDropdown":true,"includeVars":false,"keepTime":true}],
+  "panels": [
+    {
+      "id": 1,
+      "title": "JVM heap used",
+      "type": "timeseries",
+      "datasource": {"type":"prometheus","uid":"orderflow-prometheus"},
+      "gridPos": {"h":8,"w":12,"x":0,"y":0},
+      "fieldConfig": {"defaults":{"unit":"bytes","min":0,"noValue":"No samples"}},
+      "targets": [{"datasource":{"type":"prometheus","uid":"orderflow-prometheus"},"expr":"sum by(service) (jvm_memory_used_bytes{area=\"heap\"})","legendFormat":"{{service}}","refId":"A","range":true}],
+      "options": {"legend":{"showLegend":true,"displayMode":"list","placement":"bottom"},"tooltip":{"mode":"multi","sort":"desc"}}
+    },
+    {
+      "id": 2,
+      "title": "Live JVM threads",
+      "type": "timeseries",
+      "datasource": {"type":"prometheus","uid":"orderflow-prometheus"},
+      "gridPos": {"h":8,"w":12,"x":12,"y":0},
+      "fieldConfig": {"defaults":{"unit":"short","min":0,"noValue":"No samples"}},
+      "targets": [{"datasource":{"type":"prometheus","uid":"orderflow-prometheus"},"expr":"jvm_threads_live_threads","legendFormat":"{{service}}","refId":"A","range":true}],
+      "options": {"legend":{"showLegend":true,"displayMode":"list","placement":"bottom"},"tooltip":{"mode":"multi","sort":"desc"}}
+    },
+    {
+      "id": 3,
+      "title": "Time spent in GC per second",
+      "type": "timeseries",
+      "datasource": {"type":"prometheus","uid":"orderflow-prometheus"},
+      "gridPos": {"h":8,"w":12,"x":0,"y":8},
+      "fieldConfig": {"defaults":{"unit":"s","min":0,"noValue":"No samples"}},
+      "targets": [{"datasource":{"type":"prometheus","uid":"orderflow-prometheus"},"expr":"sum by(service) (rate(jvm_gc_pause_seconds_sum[5m]))","legendFormat":"{{service}}","refId":"A","range":true}],
+      "options": {"legend":{"showLegend":true,"displayMode":"list","placement":"bottom"},"tooltip":{"mode":"multi","sort":"desc"}}
+    },
+    {
+      "id": 4,
+      "title": "GC pauses per second",
+      "type": "timeseries",
+      "datasource": {"type":"prometheus","uid":"orderflow-prometheus"},
+      "gridPos": {"h":8,"w":12,"x":12,"y":8},
+      "fieldConfig": {"defaults":{"unit":"ops","min":0,"noValue":"No samples"}},
+      "targets": [{"datasource":{"type":"prometheus","uid":"orderflow-prometheus"},"expr":"sum by(service) (rate(jvm_gc_pause_seconds_count[5m]))","legendFormat":"{{service}}","refId":"A","range":true}],
+      "options": {"legend":{"showLegend":true,"displayMode":"list","placement":"bottom"},"tooltip":{"mode":"multi","sort":"desc"}}
+    },
+    {
+      "id": 5,
+      "title": "Database pool utilization",
+      "type": "timeseries",
+      "datasource": {"type":"prometheus","uid":"orderflow-prometheus"},
+      "gridPos": {"h":8,"w":12,"x":0,"y":16},
+      "fieldConfig": {"defaults":{"unit":"percentunit","min":0,"noValue":"No samples","max":1}},
+      "targets": [{"datasource":{"type":"prometheus","uid":"orderflow-prometheus"},"expr":"hikaricp_connections_active / clamp_min(hikaricp_connections_max,1)","legendFormat":"{{service}} · {{pool}}","refId":"A","range":true}],
+      "options": {"legend":{"showLegend":true,"displayMode":"list","placement":"bottom"},"tooltip":{"mode":"multi","sort":"desc"}}
+    },
+    {
+      "id": 6,
+      "title": "Connections waiting for a pool slot",
+      "type": "timeseries",
+      "datasource": {"type":"prometheus","uid":"orderflow-prometheus"},
+      "gridPos": {"h":8,"w":12,"x":12,"y":16},
+      "fieldConfig": {"defaults":{"unit":"short","min":0,"noValue":"No samples"}},
+      "targets": [{"datasource":{"type":"prometheus","uid":"orderflow-prometheus"},"expr":"hikaricp_connections_pending","legendFormat":"{{service}} · {{pool}}","refId":"A","range":true}],
+      "options": {"legend":{"showLegend":true,"displayMode":"list","placement":"bottom"},"tooltip":{"mode":"multi","sort":"desc"}}
+    }
+  ]
+}

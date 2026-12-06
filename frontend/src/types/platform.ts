@@ -26,6 +26,12 @@ export interface ApiResponse<T> {
 
 export type ServiceHealthState = 'UP' | 'DOWN' | 'DEGRADED' | 'UNREACHABLE';
 
+export interface MonitoringStatus {
+  status: 'AVAILABLE' | 'UNREACHABLE' | 'DISABLED';
+  dashboardUrl?: string;
+  checkedAt: string;
+}
+
 export interface ServiceHealthSummary {
   serviceId: string;
   displayName: string;

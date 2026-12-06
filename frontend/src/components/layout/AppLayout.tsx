@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Activity, Bell, Boxes, ChevronDown, CircleAlert, CreditCard, FileText, GitCompareArrows, KeyRound,
-  LayoutDashboard, LogOut, Menu, PackageCheck, Search, Settings, ShieldCheck, Warehouse } from 'lucide-react';
+  LayoutDashboard, LogOut, Menu, MonitorCheck, PackageCheck, Search, Settings, ShieldCheck, Warehouse } from 'lucide-react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { NAV_ITEMS } from '../../config/navigation';
 import { hasAllowedRole, MODULE_ALLOWED_ROLES } from '../../config/rbac';
@@ -15,7 +15,7 @@ import { NotificationCenter } from './NotificationCenter';
 const icons = {
   overview: LayoutDashboard, orders: PackageCheck, inventory: Boxes, warehouses: Warehouse,
   payments: CreditCard, transactions: GitCompareArrows, events: Activity, incidents: CircleAlert,
-  'audit-logs': FileText, 'users-roles': ShieldCheck, settings: Settings,
+  'audit-logs': FileText, 'users-roles': ShieldCheck, monitoring: MonitorCheck, settings: Settings,
 };
 
 export function AppLayout({ children }: { children: ReactNode }) {

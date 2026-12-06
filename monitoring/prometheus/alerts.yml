@@ -1,0 +1,102 @@
+groups:
+  - name: orderflow-development
+    rules:
+      - alert: OrderFlowTargetUnavailable
+        expr: >-
+          up{job=~"orderflow-services|orderflow-rabbitmq"} == 0
+        for: 45s
+        labels:
+          severity: critical
+        annotations:
+          summary: A configured service or RabbitMQ scrape target is unavailable.
+          runbook: docs/ALERTING_RUNBOOK.md#target-unavailable
+      - alert: OrderFlowHighHttpErrorRate
+        expr: >-
+          (sum by (service) (rate(http_server_requests_seconds_count{status=~"5..",uri!~"/actuator.*"}[5m])) / clamp_min(sum by (service) (rate(http_server_requests_seconds_count{uri!~"/actuator.*"}[5m])), 0.001) > 0.05) and on(service) (sum by (service) (increase(http_server_requests_seconds_count{uri!~"/actuator.*"}[5m])) >= 20)
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: HTTP 5xx exceeds 5% over five minutes with at least 20 requests.
+          runbook: docs/ALERTING_RUNBOOK.md#http-errors
+      - alert: OrderFlowHighHttpLatency
+        expr: >-
+          (histogram_quantile(0.95, sum by(service,le) (rate(http_server_requests_seconds_bucket{uri!~"/actuator.*"}[5m]))) > 0.75) and on(service) (sum by (service) (increase(http_server_requests_seconds_count{uri!~"/actuator.*"}[5m])) >= 20)
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: HTTP p95 exceeds 750 ms with at least 20 requests.
+          runbook: docs/ALERTING_RUNBOOK.md#http-latency
+      - alert: OrderFlowQueueBacklog
+        expr: >-
+          rabbitmq_detailed_queue_messages{queue=~".*[.]queue"} > 100
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: A business queue has more than 100 ready and unacknowledged messages.
+          runbook: docs/ALERTING_RUNBOOK.md#queue-backlog
+      - alert: OrderFlowDeadLetter
+        expr: >-
+          (rabbitmq_detailed_queue_messages_ready{queue=~".*[.]dlq"} > 0) or (sum by(service) (increase(orderflow_inbox_dead_letters_total[5m])) > 0)
+        for: 0s
+        labels:
+          severity: warning
+        annotations:
+          summary: An OrderFlow dead-letter queue or recent consumer dead-letter disposition needs investigation.
+          runbook: docs/ALERTING_RUNBOOK.md#dead-letter
+      - alert: OrderFlowStuckSaga
+        expr: >-
+          orderflow_saga_stuck > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: A workflow is overdue or needs manual intervention.
+          runbook: docs/ALERTING_RUNBOOK.md#stuck-saga
+      - alert: OrderFlowOutboxPublishFailures
+        expr: >-
+          sum by(service) (increase(orderflow_outbox_publish_failures_total[5m])) > 0
+        for: 30s
+        labels:
+          severity: warning
+        annotations:
+          summary: A service attempted and failed to publish an outbox event within five minutes.
+          runbook: docs/ALERTING_RUNBOOK.md#outbox-publication
+      - alert: OrderFlowDatabasePoolExhausted
+        expr: >-
+          (hikaricp_connections_active / clamp_min(hikaricp_connections_max, 1) >= 0.95) and on(service,instance,pool) (hikaricp_connections_pending > 0)
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: A database pool is at least 95% utilized and requests are waiting for connections.
+          runbook: docs/ALERTING_RUNBOOK.md#pool-exhaustion
+      - alert: OrderFlowCircuitBreakerOpen
+        expr: >-
+          resilience4j_circuitbreaker_state{state=~"open|forced_open"} == 1
+        for: 0s
+        labels:
+          severity: warning
+        annotations:
+          summary: A downstream circuit breaker is open or forced open.
+          runbook: docs/ALERTING_RUNBOOK.md#breaker-open
+      - alert: OrderFlowMetricSnapshotUnavailable
+        expr: >-
+          orderflow_snapshot_up == 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: Durable metric sampling is unavailable for this source.
+          runbook: docs/ALERTING_RUNBOOK.md#snapshot-unavailable
+      - alert: OrderFlowRedisUnavailable
+        expr: >-
+          orderflow_redis_up == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: The auth service cannot ping the shared Redis dependency.
+          runbook: docs/ALERTING_RUNBOOK.md#redis-unavailable

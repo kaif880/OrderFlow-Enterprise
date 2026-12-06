@@ -1,0 +1,94 @@
+{
+  "uid": "orderflow-messaging",
+  "title": "OrderFlow · RabbitMQ Messaging",
+  "description": "OrderFlow queues, consumer dispositions and durable outbox activity.",
+  "tags": ["orderflow","observability"],
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": false,
+  "time": {"from":"now-30m","to":"now"},
+  "refresh": "30s",
+  "links": [{"title":"OrderFlow dashboards","type":"dashboards","tags":["orderflow"],"asDropdown":true,"includeVars":false,"keepTime":true}],
+  "panels": [
+    {
+      "id": 1,
+      "title": "Ready messages",
+      "type": "timeseries",
+      "datasource": {"type":"prometheus","uid":"orderflow-prometheus"},
+      "gridPos": {"h":8,"w":12,"x":0,"y":0},
+      "fieldConfig": {"defaults":{"unit":"short","min":0,"noValue":"No samples"}},
+      "targets": [{"datasource":{"type":"prometheus","uid":"orderflow-prometheus"},"expr":"rabbitmq_detailed_queue_messages_ready{queue=~\".*[.]queue\"}","legendFormat":"{{queue}}","refId":"A","range":true}],
+      "options": {"legend":{"showLegend":true,"displayMode":"list","placement":"bottom"},"tooltip":{"mode":"multi","sort":"desc"}}
+    },
+    {
+      "id": 2,
+      "title": "Unacknowledged messages",
+      "type": "timeseries",
+      "datasource": {"type":"prometheus","uid":"orderflow-prometheus"},
+      "gridPos": {"h":8,"w":12,"x":12,"y":0},
+      "fieldConfig": {"defaults":{"unit":"short","min":0,"noValue":"No samples"}},
+      "targets": [{"datasource":{"type":"prometheus","uid":"orderflow-prometheus"},"expr":"rabbitmq_detailed_queue_messages_unacked{queue=~\".*[.]queue\"}","legendFormat":"{{queue}}","refId":"A","range":true}],
+      "options": {"legend":{"showLegend":true,"displayMode":"list","placement":"bottom"},"tooltip":{"mode":"multi","sort":"desc"}}
+    },
+    {
+      "id": 3,
+      "title": "Dead-letter queue depth",
+      "type": "timeseries",
+      "datasource": {"type":"prometheus","uid":"orderflow-prometheus"},
+      "gridPos": {"h":8,"w":12,"x":0,"y":8},
+      "fieldConfig": {"defaults":{"unit":"short","min":0,"noValue":"No samples"}},
+      "targets": [{"datasource":{"type":"prometheus","uid":"orderflow-prometheus"},"expr":"rabbitmq_detailed_queue_messages_ready{queue=~\".*[.]dlq\"}","legendFormat":"{{queue}}","refId":"A","range":true}],
+      "options": {"legend":{"showLegend":true,"displayMode":"list","placement":"bottom"},"tooltip":{"mode":"multi","sort":"desc"}}
+    },
+    {
+      "id": 4,
+      "title": "Inbox retries per second",
+      "type": "timeseries",
+      "datasource": {"type":"prometheus","uid":"orderflow-prometheus"},
+      "gridPos": {"h":8,"w":12,"x":12,"y":8},
+      "fieldConfig": {"defaults":{"unit":"ops","min":0,"noValue":"No samples"}},
+      "targets": [{"datasource":{"type":"prometheus","uid":"orderflow-prometheus"},"expr":"sum by(service) (rate(orderflow_inbox_retries_total[5m]))","legendFormat":"{{service}}","refId":"A","range":true}],
+      "options": {"legend":{"showLegend":true,"displayMode":"list","placement":"bottom"},"tooltip":{"mode":"multi","sort":"desc"}}
+    },
+    {
+      "id": 5,
+      "title": "Outbox backlog",
+      "type": "timeseries",
+      "datasource": {"type":"prometheus","uid":"orderflow-prometheus"},
+      "gridPos": {"h":8,"w":12,"x":0,"y":16},
+      "fieldConfig": {"defaults":{"unit":"short","min":0,"noValue":"No samples"}},
+      "targets": [{"datasource":{"type":"prometheus","uid":"orderflow-prometheus"},"expr":"orderflow_outbox_backlog","legendFormat":"{{service}}","refId":"A","range":true}],
+      "options": {"legend":{"showLegend":true,"displayMode":"list","placement":"bottom"},"tooltip":{"mode":"multi","sort":"desc"}}
+    },
+    {
+      "id": 6,
+      "title": "Outbox publish failures per second",
+      "type": "timeseries",
+      "datasource": {"type":"prometheus","uid":"orderflow-prometheus"},
+      "gridPos": {"h":8,"w":12,"x":12,"y":16},
+      "fieldConfig": {"defaults":{"unit":"ops","min":0,"noValue":"No samples"}},
+      "targets": [{"datasource":{"type":"prometheus","uid":"orderflow-prometheus"},"expr":"rate(orderflow_outbox_publish_failures_total[5m])","legendFormat":"{{service}}","refId":"A","range":true}],
+      "options": {"legend":{"showLegend":true,"displayMode":"list","placement":"bottom"},"tooltip":{"mode":"multi","sort":"desc"}}
+    },
+    {
+      "id": 7,
+      "title": "Inbox dead-letter dispositions per second",
+      "type": "timeseries",
+      "datasource": {"type":"prometheus","uid":"orderflow-prometheus"},
+      "gridPos": {"h":8,"w":12,"x":0,"y":24},
+      "fieldConfig": {"defaults":{"unit":"ops","min":0,"noValue":"No samples"}},
+      "targets": [{"datasource":{"type":"prometheus","uid":"orderflow-prometheus"},"expr":"rate(orderflow_inbox_dead_letters_total[5m])","legendFormat":"{{service}}","refId":"A","range":true}],
+      "options": {"legend":{"showLegend":true,"displayMode":"list","placement":"bottom"},"tooltip":{"mode":"multi","sort":"desc"}}
+    },
+    {
+      "id": 8,
+      "title": "Terminal outbox records",
+      "type": "timeseries",
+      "datasource": {"type":"prometheus","uid":"orderflow-prometheus"},
+      "gridPos": {"h":8,"w":12,"x":12,"y":24},
+      "fieldConfig": {"defaults":{"unit":"short","min":0,"noValue":"No samples"}},
+      "targets": [{"datasource":{"type":"prometheus","uid":"orderflow-prometheus"},"expr":"orderflow_outbox_terminal","legendFormat":"{{service}}","refId":"A","range":true}],
+      "options": {"legend":{"showLegend":true,"displayMode":"list","placement":"bottom"},"tooltip":{"mode":"multi","sort":"desc"}}
+    }
+  ]
+}

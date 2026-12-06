@@ -46,6 +46,8 @@ import com.orderflow.order.repository.SagaInstanceRepository;
 import com.orderflow.order.repository.SagaStepRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import com.orderflow.common.metrics.CommittedMetrics;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -86,6 +88,7 @@ public class OrderSagaCoordinator {
     private final ObjectProvider<IncidentManagementService> incidentServiceProvider;
     private final ObjectProvider<DistributedJobLock> jobLockProvider;
     private final TransactionTemplate txTemplate;
+    private final MeterRegistry metrics;
 
     public OrderSagaCoordinator(
             OrderRepository orderRepository,
@@ -101,7 +104,7 @@ public class OrderSagaCoordinator {
     ) {
         this(orderRepository, itemRepository, orderHistoryRepository, intentRepository,
                 sagaRepository, stepRepository, sagaHistoryRepository, compensationRepository,
-                outboxRecorderProvider, orderProperties, null, null, null);
+                outboxRecorderProvider, orderProperties, null, null, null, null);
     }
 
     @Autowired
@@ -118,7 +121,8 @@ public class OrderSagaCoordinator {
             OrderProperties orderProperties,
             ObjectProvider<IncidentManagementService> incidentServiceProvider,
             ObjectProvider<DistributedJobLock> jobLockProvider,
-            ObjectProvider<PlatformTransactionManager> txManagerProvider
+            ObjectProvider<PlatformTransactionManager> txManagerProvider,
+            ObjectProvider<MeterRegistry> registry
     ) {
         this.orderRepository = orderRepository;
         this.itemRepository = itemRepository;
@@ -134,6 +138,7 @@ public class OrderSagaCoordinator {
         this.jobLockProvider = jobLockProvider;
         PlatformTransactionManager txMgr = txManagerProvider != null ? txManagerProvider.getIfAvailable() : null;
         this.txTemplate = txMgr != null ? new TransactionTemplate(txMgr) : null;
+        this.metrics = registry != null ? registry.getIfAvailable() : null;
     }
 
     @Transactional
@@ -288,7 +293,7 @@ public class OrderSagaCoordinator {
 
         String prevState = saga.getCurrentState();
         transitionOrderIfAllowed(order, OrderStatus.INVENTORY_FAILED, reply.reason(), SAGA_ACTOR, envelope.correlationId());
-        saga.advance("INVENTORY_FAILED", "RESERVE_INVENTORY", SagaExecutionStatus.FAILED, reply.reason());
+        advanceWithOutcome(saga, "INVENTORY_FAILED", "RESERVE_INVENTORY", SagaExecutionStatus.FAILED, reply.reason());
         sagaRepository.save(saga);
         sagaHistoryRepository.save(SagaHistory.record(
                 saga.getId(), prevState, "INVENTORY_FAILED", envelope.eventId(), envelope.eventType(),
@@ -472,7 +477,7 @@ public class OrderSagaCoordinator {
         String prev = saga.getCurrentState();
         transitionOrderIfAllowed(order, OrderStatus.CONFIRMED,
                 "Inventory confirmed and payment settled", SAGA_ACTOR, envelope.correlationId());
-        saga.advance("CONFIRMED", "COMPLETED", SagaExecutionStatus.COMPLETED, null);
+        advanceWithOutcome(saga, "CONFIRMED", "COMPLETED", SagaExecutionStatus.COMPLETED, null);
         sagaRepository.save(saga);
         sagaHistoryRepository.save(SagaHistory.record(
                 saga.getId(), prev, "CONFIRMED", envelope.eventId(), envelope.eventType(),
@@ -520,7 +525,7 @@ public class OrderSagaCoordinator {
                     order.getCurrency(), reply.expiredDetected(), reply.reason(), corr, envelope.eventId().toString());
         } else {
             String prev = saga.getCurrentState();
-            saga.advance("COMPENSATION_FAILED", "COMPENSATION", SagaExecutionStatus.FAILED, reply.reason());
+            advanceWithOutcome(saga, "COMPENSATION_FAILED", "COMPENSATION", SagaExecutionStatus.FAILED, reply.reason());
             sagaRepository.save(saga);
             sagaHistoryRepository.save(SagaHistory.record(
                     saga.getId(), prev, "FAILED", envelope.eventId(), envelope.eventType(),
@@ -591,7 +596,7 @@ public class OrderSagaCoordinator {
                         compensationRepository.save(c);
                     });
             String prev = saga.getCurrentState();
-            saga.advance(target.name(), "COMPENSATED", SagaExecutionStatus.COMPENSATED, null);
+            advanceWithOutcome(saga, target.name(), "COMPENSATED", SagaExecutionStatus.COMPENSATED, null);
             sagaRepository.save(saga);
             sagaHistoryRepository.save(SagaHistory.record(
                     saga.getId(), prev, "COMPENSATED", envelope.eventId(), envelope.eventType(),
@@ -656,7 +661,7 @@ public class OrderSagaCoordinator {
         if (toRelease.isEmpty()) {
             transitionOrderIfAllowed(order, OrderStatus.CANCELLED, reason, actor, corr);
             String prev = saga.getCurrentState();
-            saga.advance("CANCELLED", "CANCELLED", SagaExecutionStatus.COMPENSATED, reason);
+            advanceWithOutcome(saga, "CANCELLED", "CANCELLED", SagaExecutionStatus.COMPENSATED, reason);
             sagaRepository.save(saga);
             sagaHistoryRepository.save(SagaHistory.record(
                     saga.getId(), prev, "CANCELLED", null, "ORDER_CANCELLED_LOCAL",
@@ -724,7 +729,7 @@ public class OrderSagaCoordinator {
         transitionOrderIfAllowed(order, OrderStatus.CANCELLED,
                 reply.reason() != null ? reply.reason() : "Inventory reservations released",
                 SAGA_ACTOR, envelope.correlationId());
-        saga.advance("CANCELLED", "CANCELLED", SagaExecutionStatus.COMPENSATED, null);
+        advanceWithOutcome(saga, "CANCELLED", "CANCELLED", SagaExecutionStatus.COMPENSATED, null);
         sagaRepository.save(saga);
         sagaHistoryRepository.save(SagaHistory.record(
                 saga.getId(), prev, "CANCELLED", envelope.eventId(), envelope.eventType(),
@@ -821,7 +826,7 @@ public class OrderSagaCoordinator {
             }
             String prev = saga.getCurrentState();
             String msg = "Saga exceeded stuck threshold (" + orderProperties.getStuckSagaThresholdSeconds() + "s) at state " + prev;
-            saga.advance("MANUAL_INTERVENTION_REQUIRED", saga.getCurrentStep(), SagaExecutionStatus.MANUAL_INTERVENTION_REQUIRED, msg);
+            advanceWithOutcome(saga, "MANUAL_INTERVENTION_REQUIRED", saga.getCurrentStep(), SagaExecutionStatus.MANUAL_INTERVENTION_REQUIRED, msg);
             sagaRepository.save(saga);
             sagaHistoryRepository.save(SagaHistory.record(
                     saga.getId(), prev, "MANUAL_INTERVENTION_REQUIRED",
@@ -878,7 +883,7 @@ public class OrderSagaCoordinator {
         String msg = "Compensation " + comp.getCompensationType() + " exhausted " + comp.getMaxAttempts()
                 + " attempts: " + comp.getLastError();
         if (saga.getStatus() != SagaExecutionStatus.COMPLETED && saga.getStatus() != SagaExecutionStatus.COMPENSATED) {
-            saga.advance("MANUAL_INTERVENTION_REQUIRED", comp.getStepName(), SagaExecutionStatus.MANUAL_INTERVENTION_REQUIRED, msg);
+            advanceWithOutcome(saga, "MANUAL_INTERVENTION_REQUIRED", comp.getStepName(), SagaExecutionStatus.MANUAL_INTERVENTION_REQUIRED, msg);
             sagaRepository.save(saga);
             sagaHistoryRepository.save(SagaHistory.record(
                     saga.getId(), prev, "MANUAL_INTERVENTION_REQUIRED",
@@ -985,6 +990,17 @@ public class OrderSagaCoordinator {
                         order.getId(), order.getOrderNumber(), SagaType.ORDER_FULFILLMENT,
                         order.getStatus().name(), "ORCHESTRATING", corr
                 )));
+    }
+
+    private void advanceWithOutcome(SagaInstance saga, String state, String step, SagaExecutionStatus outcome, String reason) {
+        SagaExecutionStatus previous = saga.getStatus();
+        saga.advance(state, step, outcome, reason);
+        if (metrics != null && previous != outcome && saga.getStartedAt() != null) {
+            java.time.Duration elapsed = java.time.Duration.between(saga.getStartedAt(), Instant.now());
+            if (!elapsed.isNegative()) {
+                CommittedMetrics.record(() -> metrics.timer("orderflow.saga.execution", "outcome", outcome.name()).record(elapsed));
+            }
+        }
     }
 
     private void transitionOrderIfAllowed(Order order, OrderStatus target, String reason, ActorContext actor, String corr) {

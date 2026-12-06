@@ -1,0 +1,74 @@
+{
+  "uid": "orderflow-saga",
+  "title": "OrderFlow · Saga and Order Processing",
+  "description": "Workflow state, completion duration and inventory reservation rejection.",
+  "tags": ["orderflow","observability"],
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": false,
+  "time": {"from":"now-30m","to":"now"},
+  "refresh": "30s",
+  "links": [{"title":"OrderFlow dashboards","type":"dashboards","tags":["orderflow"],"asDropdown":true,"includeVars":false,"keepTime":true}],
+  "panels": [
+    {
+      "id": 1,
+      "title": "Durable Saga state",
+      "type": "timeseries",
+      "datasource": {"type":"prometheus","uid":"orderflow-prometheus"},
+      "gridPos": {"h":8,"w":12,"x":0,"y":0},
+      "fieldConfig": {"defaults":{"unit":"short","min":0,"noValue":"No samples"}},
+      "targets": [{"datasource":{"type":"prometheus","uid":"orderflow-prometheus"},"expr":"orderflow_saga_workflows","legendFormat":"{{status}}","refId":"A","range":true}],
+      "options": {"legend":{"showLegend":true,"displayMode":"list","placement":"bottom"},"tooltip":{"mode":"multi","sort":"desc"}}
+    },
+    {
+      "id": 2,
+      "title": "Stuck or manually blocked Sagas",
+      "type": "timeseries",
+      "datasource": {"type":"prometheus","uid":"orderflow-prometheus"},
+      "gridPos": {"h":8,"w":12,"x":12,"y":0},
+      "fieldConfig": {"defaults":{"unit":"short","min":0,"noValue":"No samples"}},
+      "targets": [{"datasource":{"type":"prometheus","uid":"orderflow-prometheus"},"expr":"orderflow_saga_stuck","legendFormat":"Workflows","refId":"A","range":true}],
+      "options": {"legend":{"showLegend":true,"displayMode":"list","placement":"bottom"},"tooltip":{"mode":"multi","sort":"desc"}}
+    },
+    {
+      "id": 3,
+      "title": "Mean elapsed time by outcome",
+      "type": "timeseries",
+      "datasource": {"type":"prometheus","uid":"orderflow-prometheus"},
+      "gridPos": {"h":8,"w":12,"x":0,"y":8},
+      "fieldConfig": {"defaults":{"unit":"s","min":0,"noValue":"No samples"}},
+      "targets": [{"datasource":{"type":"prometheus","uid":"orderflow-prometheus"},"expr":"sum by(outcome) (rate(orderflow_saga_execution_seconds_sum[10m])) / sum by(outcome) (rate(orderflow_saga_execution_seconds_count[10m]))","legendFormat":"{{outcome}}","refId":"A","range":true}],
+      "options": {"legend":{"showLegend":true,"displayMode":"list","placement":"bottom"},"tooltip":{"mode":"multi","sort":"desc"}}
+    },
+    {
+      "id": 4,
+      "title": "Failed or manual outcome ratio",
+      "type": "timeseries",
+      "datasource": {"type":"prometheus","uid":"orderflow-prometheus"},
+      "gridPos": {"h":8,"w":12,"x":12,"y":8},
+      "fieldConfig": {"defaults":{"unit":"percentunit","min":0,"noValue":"No samples","max":1}},
+      "targets": [{"datasource":{"type":"prometheus","uid":"orderflow-prometheus"},"expr":"sum(rate(orderflow_saga_execution_seconds_count{outcome=~\"FAILED|MANUAL_INTERVENTION_REQUIRED\"}[10m])) / sum(rate(orderflow_saga_execution_seconds_count[10m]))","legendFormat":"Non-successful outcomes","refId":"A","range":true}],
+      "options": {"legend":{"showLegend":true,"displayMode":"list","placement":"bottom"},"tooltip":{"mode":"multi","sort":"desc"}}
+    },
+    {
+      "id": 5,
+      "title": "Outcomes per second",
+      "type": "timeseries",
+      "datasource": {"type":"prometheus","uid":"orderflow-prometheus"},
+      "gridPos": {"h":8,"w":12,"x":0,"y":16},
+      "fieldConfig": {"defaults":{"unit":"ops","min":0,"noValue":"No samples"}},
+      "targets": [{"datasource":{"type":"prometheus","uid":"orderflow-prometheus"},"expr":"sum by(outcome) (rate(orderflow_saga_execution_seconds_count[5m]))","legendFormat":"{{outcome}}","refId":"A","range":true}],
+      "options": {"legend":{"showLegend":true,"displayMode":"list","placement":"bottom"},"tooltip":{"mode":"multi","sort":"desc"}}
+    },
+    {
+      "id": 6,
+      "title": "Inventory reservation rejections",
+      "type": "timeseries",
+      "datasource": {"type":"prometheus","uid":"orderflow-prometheus"},
+      "gridPos": {"h":8,"w":12,"x":12,"y":16},
+      "fieldConfig": {"defaults":{"unit":"ops","min":0,"noValue":"No samples"}},
+      "targets": [{"datasource":{"type":"prometheus","uid":"orderflow-prometheus"},"expr":"sum by(reason) (rate(orderflow_inventory_reservation_rejections_total[5m]))","legendFormat":"{{reason}}","refId":"A","range":true}],
+      "options": {"legend":{"showLegend":true,"displayMode":"list","placement":"bottom"},"tooltip":{"mode":"multi","sort":"desc"}}
+    }
+  ]
+}

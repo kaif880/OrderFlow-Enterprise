@@ -123,6 +123,16 @@ export const NAV_ITEMS: NavItemConfig[] = [
     ],
   },
   {
+    id: 'monitoring',
+    label: 'Monitoring',
+    path: '/monitoring',
+    section: 'Platform & Governance',
+    plannedPhase: 'Phase 9',
+    ownerService: 'api-gateway',
+    description: 'Live service health and access to OrderFlow Grafana dashboards.',
+    plannedCapabilities: ['Service availability and health probe latency', 'Grafana availability and dashboard access'],
+  },
+  {
     id: 'audit-logs',
     label: 'Audit Logs',
     path: '/audit-logs',
