@@ -1,0 +1,50 @@
+x-monitoring: &monitoring
+  secrets:
+    - source: metrics_scrape_key
+      target: /run/monitoring/orderflow.monitoring.scrape-key
+  environment:
+    SPRING_CONFIG_IMPORT: configtree:/run/monitoring/
+
+services:
+  rabbitmq:
+    networks: [orderflow-network, metrics]
+    volumes:
+      - ./infrastructure/containers/rabbit-plugins:/etc/rabbitmq/enabled_plugins:ro
+
+  prometheus:
+    networks: !override [application, metrics, monitoring-private]
+
+  grafana:
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, 'http://127.0.0.1:3000/api/health']
+      interval: 5s
+      timeout: 4s
+      retries: 8
+      start_period: 180s
+
+  auth:
+    <<: *monitoring
+
+  order:
+    <<: *monitoring
+
+  inventory:
+    <<: *monitoring
+
+  payment:
+    <<: *monitoring
+
+  notification:
+    <<: *monitoring
+
+  gateway:
+    <<: *monitoring
+    networks: [edge, application, orderflow-network, monitoring-ingress]
+    environment:
+      SPRING_CONFIG_IMPORT: configtree:/run/monitoring/
+      ORDERFLOW_MONITORING_GRAFANA_URL: ${ORDERFLOW_GRAFANA_PUBLIC_ORIGIN:-http://127.0.0.1:3001}
+      ORDERFLOW_MONITORING_GRAFANA_HEALTH_ORIGIN: http://grafana:3000
+
+networks:
+  metrics:
+    internal: true

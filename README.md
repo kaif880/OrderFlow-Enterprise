@@ -135,6 +135,10 @@ npm run build
 
 Phase 9 provisions Prometheus and seven Grafana dashboards with the optional `monitoring` Compose profile. Grafana uses loopback port **3001** and Prometheus remains private. The Admin **Monitoring** workspace links to Grafana and shows live service health. Follow the [observability setup](docs/OBSERVABILITY_ARCHITECTURE.md) to generate local credentials and enable scraping.
 
+## Container deployment
+
+The release Compose stack builds all six Java services and serves the React console behind the loopback Nginx proxy on port **8074**. It uses separate named volumes and supports optional private monitoring. See the [deployment guide](docs/DEPLOYMENT_GUIDE.md) for environment validation and external HTTPS configuration.
+
 ## Documentation Index
 
 - [Architecture Specification](docs/ARCHITECTURE.md)
@@ -172,3 +176,8 @@ Phase 9 provisions Prometheus and seven Grafana dashboards with the optional `mo
 - [Test Coverage Report](docs/TEST_COVERAGE_REPORT.md)
 - [Security Verification](docs/SECURITY_VERIFICATION.md)
 - [Phase 10 Verification Report](docs/PHASE_10_REPORT.md)
+- [Deployment Guide](docs/DEPLOYMENT_GUIDE.md)
+- [CI/CD Architecture](docs/CI_CD_ARCHITECTURE.md)
+- [PostgreSQL Backup and Restore](docs/BACKUP_RESTORE.md)
+- [Operations Runbook](docs/OPERATIONS_RUNBOOK.md)
+- [Phase 11 Verification Report](docs/PHASE_11_REPORT.md)

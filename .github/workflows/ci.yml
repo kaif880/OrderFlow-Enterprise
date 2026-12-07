@@ -3,53 +3,175 @@ name: OrderFlow Enterprise CI
 on:
   push:
     branches: [main, develop]
+    tags: ['v*']
   pull_request:
     branches: [main, develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
   backend:
-    name: Backend Build & Test (Java 21)
-    runs-on: ubuntu-latest
+    name: Java 21 / PostgreSQL / RabbitMQ
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
     steps:
-      - uses: actions/checkout@v4
-      - name: Set up JDK 21
-        uses: actions/setup-java@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: temurin
           java-version: '21'
           cache: maven
-      - name: Run Maven compile and unit/integration tests
-        run: ./mvnw -B verify
+      - name: Verify the Linux Maven Wrapper and Docker
+        run: |
+          set -euo pipefail
+          test "$(git ls-files --stage -- mvnw | cut -d ' ' -f 1)" = 100755
+          if grep -q $'\r' mvnw .mvn/wrapper/maven-wrapper.properties; then
+            echo 'Linux Maven Wrapper files contain CRLF' >&2
+            exit 1
+          fi
+          chmod +x ./mvnw
+          docker info --format '{{.ServerVersion}}'
+          ./mvnw --version
+      - name: Verify reactor and generate the runtime SBOM
+        run: ./mvnw -B -ntp verify org.cyclonedx:cyclonedx-maven-plugin:2.9.3:makeAggregateBom
+      - name: Extract test outcomes and coverage
+        if: always()
+        run: python3 scripts/ci-test-report.py .ci-reports/surefire
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: backend-test-and-coverage
+          path: |
+            .ci-reports/surefire/
+            **/target/site/jacoco/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: java-runtime-sbom
+          path: target/bom.json
+          if-no-files-found: error
+          retention-days: 14
 
   frontend:
-    name: Frontend Typecheck, Lint & Build (Node 22)
-    runs-on: ubuntu-latest
+    name: Node 22 / frontend quality
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
-      - name: Set up Node.js 22
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          node-version: '22'
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '22.22.3'
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - name: Install dependencies
-        run: npm ci
-      - name: TypeScript type check
-        run: npx tsc --noEmit
-      - name: ESLint check
-        run: npm run lint
-      - name: Production build
-        run: npm run build
-
-  compose-validate:
-    name: Docker Compose Configuration Validation
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Validate Compose YAML with dummy CI environment
+      - run: npm ci
+      - name: Test, typecheck, lint and build
         run: |
-          cp .env.example .env
-          docker compose config -q
+          set -euo pipefail
+          npm run test:coverage | tee frontend-test-results.txt
+          npm exec -- tsc -b --noEmit
+          npm run lint
+          npm run build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: frontend-test-and-coverage
+          path: frontend/frontend-test-results.txt
+          if-no-files-found: warn
+          retention-days: 14
+
+  secrets:
+    name: Scan Git history
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Scan all checked-out refs with redaction
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" --volume "$PWD:/repo:ro" \
+            zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
+            git --log-opts=--all --gitleaks-ignore-path /repo/.gitleaksignore --redact=100 --no-banner /repo
+
+  dependencies:
+    name: Resolve dependency vulnerabilities
+    needs: [backend]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '22.22.3'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: java-runtime-sbom
+          path: build-evidence
+      - name: Check Maven runtime coordinates against OSV
+        run: node scripts/check-java-dependencies.mjs build-evidence/bom.json
+      - name: Audit the frontend lockfile
+        run: npm audit --audit-level=low
+        working-directory: frontend
+
+  container-release:
+    name: Build deployment images and validate Compose
+    needs: [backend, frontend, secrets, dependencies]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      ORDERFLOW_IMAGE_TAG: ${{ github.sha }}
+      COMPOSE_PARALLEL_LIMIT: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Validate development and release profiles
+        run: |
+          set -euo pipefail
+          docker compose --env-file .env.example config -q
+          docker compose --env-file .env.example -f docker-compose.yml -f docker-compose.deploy.yml config -q
+          docker compose --env-file .env.example -f docker-compose.yml -f docker-compose.deploy.yml \
+            -f docker-compose.monitoring.yml -f docker-compose.deploy-monitoring.yml --profile monitoring config -q
+      - name: Build all seven release images
+        run: |
+          docker compose --env-file .env.example -f docker-compose.yml -f docker-compose.deploy.yml \
+            build gateway auth order inventory payment notification frontend
+      - name: Prepare a local-only release archive
+        if: github.event_name != 'pull_request'
+        run: |
+          set -euo pipefail
+          mkdir release
+          images=()
+          for component in gateway auth order inventory payment notification frontend; do
+            image="orderflow/$component:$ORDERFLOW_IMAGE_TAG"
+            docker image inspect --format '{{index .RepoTags 0}} {{.Id}}' "$image" >> release/image-manifest.txt
+            images+=("$image")
+          done
+          docker save "${images[@]}" | gzip -1 > release/orderflow-images.tar.gz
+          (cd release && sha256sum orderflow-images.tar.gz image-manifest.txt > SHA256SUMS)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: github.event_name != 'pull_request'
+        with:
+          name: orderflow-images-${{ github.sha }}
+          path: release/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14

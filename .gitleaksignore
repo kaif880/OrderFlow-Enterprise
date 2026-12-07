@@ -1,0 +1,3 @@
+# Verified API request idempotency examples. See docs/SECURITY_VERIFICATION.md.
+acbcdffbef6f93ffa342b598ee37e3fecc14e4bf:docs/PAYMENT_API.md:generic-api-key:32
+0e98c602d3cf49ab23946c0ca8d11679e433f412:docs/ORDER_API.md:generic-api-key:62

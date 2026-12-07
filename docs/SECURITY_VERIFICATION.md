@@ -44,3 +44,17 @@ The targeted OSV rescan found three remaining version matches. The affected feat
 | CVE-2026-47884 | Applies to the MVC XSLT view path. The services do not configure an `XsltView`. [Spring Framework advisory](https://spring.io/security/cve-2026-47884/) |
 
 The read-only PostgreSQL grant check confirmed all five intended database connections and all 20 cross-service denials. This check observed the existing grants and made no database changes.
+
+## Phase 11 release review
+
+| Advisory | Vendor ranges covering the locked release | Deployment applicability |
+| --- | --- | --- |
+| CVE-2026-40973 | Spring Boot 3.4.0 through 3.4.15 and 3.5.0 through 3.5.13, among older lines. Fixed in OSS 3.5.14. | Spring Boot 3.5.16 includes the fix. The deployment keeps persistent servlet sessions disabled. [Vendor advisory](https://spring.io/security/cve-2026-40973/) |
+| CVE-2026-47890 | Spring Framework 6.2.0 through 6.2.19. Fixed in enterprise 6.2.20 and OSS 7.0.9. | The API returns JSON or operational metrics and has no server-sent view fragments. Applies to both MVC and WebFlux when those fragments are streamed. [Vendor advisory](https://spring.io/security/cve-2026-47890/) |
+| CVE-2026-47884 | Spring Framework 6.2.0 through 6.2.19. Fixed in enterprise 6.2.20 and OSS 7.0.9. | The MVC services have no XSLT view resolver or wildcard view-rendering route. [Vendor advisory](https://spring.io/security/cve-2026-47884/) |
+| CVE-2026-59281 | Spring Framework 6.2.0 through 6.2.19. Fixed in enterprise 6.2.20 and OSS 7.0.9. | Validation errors are serialized as JSON. The application does not render HTML-escaped binding errors in views. [Vendor advisory](https://spring.io/security/cve-2026-59281/) |
+| CVE-2026-47892 | Spring Framework 6.2.0 through 6.2.19. Fixed in enterprise 6.2.20 and OSS 7.0.9. | Gateway runs WebFlux on Reactor Netty and uses Spring Cloud Gateway routes, without a DispatcherServlet hosting WebFlux functional routes. [Vendor advisory](https://spring.io/security/cve-2026-47892/) |
+
+The release dependency gate records a temporary disposition through February 1, 2027 for the exact package, version, and advisory combinations on the current deployment. Reassess the disposition when enabling a listed feature or changing Spring versions. A major Spring upgrade requires a separate compatibility and migration review.
+
+The full runtime review expanded beyond Phase 10's targeted coordinates. Spring Boot 3.5.16 and Spring Cloud 2025.0.3 align with Gateway 4.3.5. This change picks up the Actuator and Artemis auto-configuration fixes along with patched Micrometer, Reactor Netty, Spring AMQP, and Spring Data. The release also selects patched Spring Retry, RabbitMQ Java client, PostgreSQL JDBC, Bouncy Castle, Logback, Log4j API, and Commons Lang versions. See the [Phase 11 report](PHASE_11_REPORT.md) for measured dependency results. Spring Boot 3.5.16 is the last public patch of its line. Track commercial support or a separately tested major upgrade for long-lived deployments. [Spring Boot release](https://spring.io/blog/2026/06/25/spring-boot-3-5-16-available-now/) · [Spring Cloud release](https://spring.io/blog/2026/06/11/spring-cloud-2025-0-3-aka-northfields-has-been-released/)

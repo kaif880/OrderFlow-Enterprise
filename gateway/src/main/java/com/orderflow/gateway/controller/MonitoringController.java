@@ -20,28 +20,34 @@ public class MonitoringController {
     private final Mono<MonitoringStatus> availability;
 
     public MonitoringController(GatewayResponseHelper responses, WebClient.Builder builder,
-                                @Value("${orderflow.monitoring.grafana-url:}") String configuredUrl) {
+                                @Value("${orderflow.monitoring.grafana-url:}") String configuredUrl,
+                                @Value("${orderflow.monitoring.grafana-health-origin:}") String healthOrigin) {
         this.responses = responses;
         if (configuredUrl.isBlank()) {
             this.availability = Mono.fromSupplier(() -> new MonitoringStatus("DISABLED", null, Instant.now()));
             return;
         }
-        URI origin = URI.create(configuredUrl);
+        URI dashboard = grafanaOrigin(configuredUrl).resolve("/d/orderflow-overview");
+        URI health = grafanaOrigin(healthOrigin.isBlank() ? configuredUrl : healthOrigin).resolve("/api/health");
+        WebClient web = builder.build();
+        this.availability = Mono.defer(() -> web.get().uri(health)
+                        .retrieve().bodyToMono(JsonNode.class)
+                        .map(result -> status("ok".equals(result.path("database").asText()), dashboard))
+                        .defaultIfEmpty(status(false, dashboard))
+                        .timeout(Duration.ofSeconds(2))
+                        .onErrorReturn(status(false, dashboard)))
+                .cache(Duration.ofSeconds(15));
+    }
+
+    private static URI grafanaOrigin(String configuredOrigin) {
+        URI origin = URI.create(configuredOrigin);
         if (!("http".equals(origin.getScheme()) || "https".equals(origin.getScheme()))
                 || origin.getHost() == null || origin.getUserInfo() != null
                 || origin.getRawQuery() != null || origin.getRawFragment() != null
                 || !(origin.getPath().isEmpty() || "/".equals(origin.getPath()))) {
             throw new IllegalArgumentException("Grafana URL must be an HTTP(S) origin");
         }
-        URI dashboard = origin.resolve("/d/orderflow-overview");
-        WebClient web = builder.build();
-        this.availability = Mono.defer(() -> web.get().uri(origin.resolve("/api/health"))
-                        .retrieve().bodyToMono(JsonNode.class)
-                        .map(health -> status("ok".equals(health.path("database").asText()), dashboard))
-                        .defaultIfEmpty(status(false, dashboard))
-                        .timeout(Duration.ofSeconds(2))
-                        .onErrorReturn(status(false, dashboard)))
-                .cache(Duration.ofSeconds(15));
+        return origin;
     }
 
     @GetMapping("/api/v1/platform/monitoring")

@@ -1,0 +1,292 @@
+name: orderflow-release
+
+x-logging: &logging
+  driver: local
+  options: {max-size: 10m, max-file: "3"}
+
+x-java: &java
+  restart: unless-stopped
+  init: true
+  read_only: true
+  tmpfs: ["/tmp:size=64m,mode=1777"]
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  stop_grace_period: 40s
+  mem_limit: ${ORDERFLOW_APP_MEMORY:-288m}
+  cpus: 1.5
+  logging: *logging
+  volumes:
+    - &public-key
+      type: bind
+      source: ${ORDERFLOW_JWT_PUBLIC_KEY_PATH:-./.local/keys/jwt-public.pem}
+      target: /run/orderflow/jwt-public.pem
+      read_only: true
+      bind: {create_host_path: false}
+  networks: [application, orderflow-network]
+
+x-java-env: &java-env
+  JAVA_TOOL_OPTIONS: "${ORDERFLOW_JAVA_OPTS:--XX:MaxRAMPercentage=55 -XX:ActiveProcessorCount=2 -XX:+UseSerialGC -Xss512k -XX:+ExitOnOutOfMemoryError}"
+  SPRING_PROFILES_ACTIVE: dev
+  SPRING_LIFECYCLE_TIMEOUTPERSHUTDOWNPHASE: 25s
+  SERVER_SERVLET_SESSION_PERSISTENT: "false"
+  LOGGING_LEVEL_COM_ORDERFLOW: INFO
+  SPRINGDOC_API_DOCS_ENABLED: "false"
+  SPRINGDOC_SWAGGER_UI_ENABLED: "false"
+  ORDERFLOW_JWT_PUBLIC_KEY_PATH: /run/orderflow/jwt-public.pem
+  ORDERFLOW_JWT_ISSUER: ${ORDERFLOW_JWT_ISSUER:-https://auth.orderflow.local}
+  ORDERFLOW_JWT_AUDIENCE: ${ORDERFLOW_JWT_AUDIENCE:-orderflow-api}
+  ORDERFLOW_REDIS_HOST: redis
+  ORDERFLOW_REDIS_PORT: "6379"
+  ORDERFLOW_REDIS_PASSWORD: ${ORDERFLOW_REDIS_PASSWORD:?Set ORDERFLOW_REDIS_PASSWORD}
+
+x-data-env: &data-env
+  <<: *java-env
+  ORDERFLOW_SERVICE_INFRASTRUCTUREMODE: COMPOSE_DEPLOYMENT
+  ORDERFLOW_PG_HOST: postgres
+  ORDERFLOW_PG_PORT: "5432"
+  SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE: "8"
+  SPRING_DATASOURCE_HIKARI_MINIMUMIDLE: "1"
+
+x-messaging-env: &messaging-env
+  <<: *data-env
+  ORDERFLOW_RABBITMQ_HOST: rabbitmq
+  ORDERFLOW_RABBITMQ_AMQP_PORT: "5672"
+  ORDERFLOW_RABBITMQ_VHOST: ${ORDERFLOW_RABBITMQ_VHOST:-orderflow}
+
+x-backing-dependencies: &backing-dependencies
+  postgres: {condition: service_healthy}
+  redis: {condition: service_healthy}
+
+x-broker-dependencies: &broker-dependencies
+  <<: *backing-dependencies
+  rabbit-init: {condition: service_completed_successfully}
+
+services:
+  postgres:
+    image: postgres:16.16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+    container_name: !reset null
+    ports: !reset []
+    command: [postgres, -c, max_connections=70, -c, shared_buffers=48MB]
+    mem_limit: ${ORDERFLOW_POSTGRES_MEMORY:-224m}
+    logging: *logging
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -h 127.0.0.1 -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+
+  redis:
+    image: redis:7.4.12-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    container_name: !reset null
+    ports: !reset []
+    mem_limit: ${ORDERFLOW_REDIS_MEMORY:-80m}
+    logging: *logging
+    command: [sh, -ec, 'exec redis-server --appendonly yes --requirepass "$$ORDERFLOW_REDIS_PASSWORD" --maxmemory "${ORDERFLOW_REDIS_MAXMEMORY:-48mb}" --maxmemory-policy noeviction']
+
+  rabbitmq:
+    image: rabbitmq:4.4.1-management-alpine@sha256:74a59d9520d8b80f11871ba942e8a63645050b6500b5b74c22475c91ac4ad089
+    container_name: !reset null
+    hostname: rabbitmq
+    ports: !reset []
+    mem_limit: ${ORDERFLOW_RABBIT_MEMORY:-320m}
+    logging: *logging
+    environment:
+      RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: "+S 2:2"
+    volumes:
+      - ./infrastructure/containers/rabbitmq.conf:/etc/rabbitmq/conf.d/20-orderflow.conf:ro
+    healthcheck:
+      test: [CMD, rabbitmq-diagnostics, -q, check_port_connectivity]
+
+  rabbit-init:
+    image: node:22.22.3-alpine3.23@sha256:968df39aedcea65eeb078fb336ed7191baf48f972b4479711397108be0966920
+    user: "1000:1000"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 80m
+    command: [node, /setup-rabbit.mjs]
+    depends_on:
+      rabbitmq: {condition: service_healthy}
+    volumes:
+      - ./infrastructure/containers/setup-rabbit.mjs:/setup-rabbit.mjs:ro
+    networks: [orderflow-network]
+    environment:
+      ORDERFLOW_RABBITMQ_VHOST: ${ORDERFLOW_RABBITMQ_VHOST:-orderflow}
+      ORDERFLOW_RABBITMQ_USER: ${ORDERFLOW_RABBITMQ_USER:?Set ORDERFLOW_RABBITMQ_USER}
+      ORDERFLOW_RABBITMQ_PASSWORD: ${ORDERFLOW_RABBITMQ_PASSWORD:?Set ORDERFLOW_RABBITMQ_PASSWORD}
+      ORDERFLOW_ORDER_RABBIT_USER: ${ORDERFLOW_ORDER_RABBIT_USER:-orderflow_order_mq}
+      ORDERFLOW_ORDER_RABBIT_PASSWORD: ${ORDERFLOW_ORDER_RABBIT_PASSWORD:?Set ORDERFLOW_ORDER_RABBIT_PASSWORD}
+      ORDERFLOW_INVENTORY_RABBIT_USER: ${ORDERFLOW_INVENTORY_RABBIT_USER:-orderflow_inventory_mq}
+      ORDERFLOW_INVENTORY_RABBIT_PASSWORD: ${ORDERFLOW_INVENTORY_RABBIT_PASSWORD:?Set ORDERFLOW_INVENTORY_RABBIT_PASSWORD}
+      ORDERFLOW_PAYMENT_RABBIT_USER: ${ORDERFLOW_PAYMENT_RABBIT_USER:-orderflow_payment_mq}
+      ORDERFLOW_PAYMENT_RABBIT_PASSWORD: ${ORDERFLOW_PAYMENT_RABBIT_PASSWORD:?Set ORDERFLOW_PAYMENT_RABBIT_PASSWORD}
+      ORDERFLOW_NOTIFICATION_RABBIT_USER: ${ORDERFLOW_NOTIFICATION_RABBIT_USER:-orderflow_notification_mq}
+      ORDERFLOW_NOTIFICATION_RABBIT_PASSWORD: ${ORDERFLOW_NOTIFICATION_RABBIT_PASSWORD:?Set ORDERFLOW_NOTIFICATION_RABBIT_PASSWORD}
+
+  auth:
+    <<: *java
+    image: orderflow/auth:${ORDERFLOW_IMAGE_TAG:-local}
+    build:
+      context: .
+      dockerfile: infrastructure/containers/Dockerfile.backend
+      target: auth
+    depends_on: *backing-dependencies
+    environment:
+      <<: *data-env
+      ORDERFLOW_AUTH_DB: ${ORDERFLOW_AUTH_DB:-orderflow_auth}
+      ORDERFLOW_AUTH_DB_USER: ${ORDERFLOW_AUTH_DB_USER:-orderflow_auth_user}
+      ORDERFLOW_AUTH_DB_PASSWORD: ${ORDERFLOW_AUTH_DB_PASSWORD:?Set ORDERFLOW_AUTH_DB_PASSWORD}
+      ORDERFLOW_JWT_PRIVATE_KEY_PATH: /run/orderflow/jwt-private.pem
+      ORDERFLOW_JWT_KEY_ID: ${ORDERFLOW_JWT_KEY_ID:-orderflow-rsa-1}
+      ORDERFLOW_AUTH_COOKIE_SECURE: ${ORDERFLOW_DEPLOY_COOKIE_SECURE:-true}
+      ORDERFLOW_AUTH_RATE_LIMIT_FAILURE_MODE: FAIL_CLOSED
+      ORDERFLOW_BOOTSTRAP_ADMIN_EMAIL: ${ORDERFLOW_BOOTSTRAP_ADMIN_EMAIL:-}
+      ORDERFLOW_BOOTSTRAP_ADMIN_PASSWORD: ${ORDERFLOW_BOOTSTRAP_ADMIN_PASSWORD:-}
+      ORDERFLOW_BOOTSTRAP_ADMIN_NAME: ${ORDERFLOW_BOOTSTRAP_ADMIN_NAME:-Platform Administrator}
+      ORDERFLOW_SERVICE_CLIENT_ID: ${ORDERFLOW_SERVICE_CLIENT_ID:-order-service}
+      ORDERFLOW_SERVICE_CLIENT_SECRET: ${ORDERFLOW_SERVICE_CLIENT_SECRET:?Set ORDERFLOW_SERVICE_CLIENT_SECRET}
+      ORDERFLOW_PAYMENT_SERVICE_CLIENT_ID: ${ORDERFLOW_PAYMENT_SERVICE_CLIENT_ID:-payment-service}
+      ORDERFLOW_PAYMENT_SERVICE_CLIENT_SECRET: ${ORDERFLOW_PAYMENT_SERVICE_CLIENT_SECRET:?Set ORDERFLOW_PAYMENT_SERVICE_CLIENT_SECRET}
+    volumes:
+      - *public-key
+      - type: bind
+        source: ${ORDERFLOW_JWT_PRIVATE_KEY_PATH:-./.local/keys/jwt-private.pem}
+        target: /run/orderflow/jwt-private.pem
+        read_only: true
+        bind: {create_host_path: false}
+  order:
+    <<: *java
+    image: orderflow/order:${ORDERFLOW_IMAGE_TAG:-local}
+    build:
+      context: .
+      dockerfile: infrastructure/containers/Dockerfile.backend
+      target: order
+    depends_on: *broker-dependencies
+    environment:
+      <<: *messaging-env
+      ORDERFLOW_ORDER_DB: ${ORDERFLOW_ORDER_DB:-orderflow_orders}
+      ORDERFLOW_ORDER_DB_USER: ${ORDERFLOW_ORDER_DB_USER:-orderflow_order_user}
+      ORDERFLOW_ORDER_DB_PASSWORD: ${ORDERFLOW_ORDER_DB_PASSWORD:?Set ORDERFLOW_ORDER_DB_PASSWORD}
+      ORDERFLOW_ORDER_RABBIT_USER: ${ORDERFLOW_ORDER_RABBIT_USER:-orderflow_order_mq}
+      ORDERFLOW_ORDER_RABBIT_PASSWORD: ${ORDERFLOW_ORDER_RABBIT_PASSWORD:?Set ORDERFLOW_ORDER_RABBIT_PASSWORD}
+      ORDERFLOW_AUTH_HOST: auth
+      ORDERFLOW_INVENTORY_HOST: inventory
+      ORDERFLOW_PAYMENT_HOST: payment
+      ORDERFLOW_SAGA_ASYNC_ENABLED: ${ORDERFLOW_SAGA_ASYNC_ENABLED:-true}
+      ORDERFLOW_ORDER_TAX_RATE: ${ORDERFLOW_ORDER_TAX_RATE:-0.00}
+      ORDERFLOW_SERVICE_CLIENT_ID: ${ORDERFLOW_SERVICE_CLIENT_ID:-order-service}
+      ORDERFLOW_SERVICE_CLIENT_SECRET: ${ORDERFLOW_SERVICE_CLIENT_SECRET:?Set ORDERFLOW_SERVICE_CLIENT_SECRET}
+
+  inventory:
+    <<: *java
+    image: orderflow/inventory:${ORDERFLOW_IMAGE_TAG:-local}
+    build:
+      context: .
+      dockerfile: infrastructure/containers/Dockerfile.backend
+      target: inventory
+    depends_on: *broker-dependencies
+    environment:
+      <<: *messaging-env
+      ORDERFLOW_INVENTORY_DB: ${ORDERFLOW_INVENTORY_DB:-orderflow_inventory}
+      ORDERFLOW_INVENTORY_DB_USER: ${ORDERFLOW_INVENTORY_DB_USER:-orderflow_inventory_user}
+      ORDERFLOW_INVENTORY_DB_PASSWORD: ${ORDERFLOW_INVENTORY_DB_PASSWORD:?Set ORDERFLOW_INVENTORY_DB_PASSWORD}
+      ORDERFLOW_INVENTORY_RABBIT_USER: ${ORDERFLOW_INVENTORY_RABBIT_USER:-orderflow_inventory_mq}
+      ORDERFLOW_INVENTORY_RABBIT_PASSWORD: ${ORDERFLOW_INVENTORY_RABBIT_PASSWORD:?Set ORDERFLOW_INVENTORY_RABBIT_PASSWORD}
+
+  payment:
+    <<: *java
+    image: orderflow/payment:${ORDERFLOW_IMAGE_TAG:-local}
+    build:
+      context: .
+      dockerfile: infrastructure/containers/Dockerfile.backend
+      target: payment
+    depends_on: *broker-dependencies
+    environment:
+      <<: *messaging-env
+      ORDERFLOW_PAYMENT_DB: ${ORDERFLOW_PAYMENT_DB:-orderflow_payments}
+      ORDERFLOW_PAYMENT_DB_USER: ${ORDERFLOW_PAYMENT_DB_USER:-orderflow_payment_user}
+      ORDERFLOW_PAYMENT_DB_PASSWORD: ${ORDERFLOW_PAYMENT_DB_PASSWORD:?Set ORDERFLOW_PAYMENT_DB_PASSWORD}
+      ORDERFLOW_PAYMENT_RABBIT_USER: ${ORDERFLOW_PAYMENT_RABBIT_USER:-orderflow_payment_mq}
+      ORDERFLOW_PAYMENT_RABBIT_PASSWORD: ${ORDERFLOW_PAYMENT_RABBIT_PASSWORD:?Set ORDERFLOW_PAYMENT_RABBIT_PASSWORD}
+      ORDERFLOW_AUTH_HOST: auth
+      ORDERFLOW_ORDER_HOST: order
+      ORDERFLOW_SAGA_ASYNC_ENABLED: ${ORDERFLOW_SAGA_ASYNC_ENABLED:-true}
+      ORDERFLOW_PAYMENT_SIMULATION_CONTROLSENABLED: "false"
+      ORDERFLOW_PAYMENT_SERVICE_CLIENT_ID: ${ORDERFLOW_PAYMENT_SERVICE_CLIENT_ID:-payment-service}
+      ORDERFLOW_PAYMENT_SERVICE_CLIENT_SECRET: ${ORDERFLOW_PAYMENT_SERVICE_CLIENT_SECRET:?Set ORDERFLOW_PAYMENT_SERVICE_CLIENT_SECRET}
+
+  notification:
+    <<: *java
+    image: orderflow/notification:${ORDERFLOW_IMAGE_TAG:-local}
+    build:
+      context: .
+      dockerfile: infrastructure/containers/Dockerfile.backend
+      target: notification
+    depends_on: *broker-dependencies
+    environment:
+      <<: *messaging-env
+      ORDERFLOW_NOTIFICATION_DB: ${ORDERFLOW_NOTIFICATION_DB:-orderflow_notifications}
+      ORDERFLOW_NOTIFICATION_DB_USER: ${ORDERFLOW_NOTIFICATION_DB_USER:-orderflow_notification_user}
+      ORDERFLOW_NOTIFICATION_DB_PASSWORD: ${ORDERFLOW_NOTIFICATION_DB_PASSWORD:?Set ORDERFLOW_NOTIFICATION_DB_PASSWORD}
+      ORDERFLOW_NOTIFICATION_RABBIT_USER: ${ORDERFLOW_NOTIFICATION_RABBIT_USER:-orderflow_notification_mq}
+      ORDERFLOW_NOTIFICATION_RABBIT_PASSWORD: ${ORDERFLOW_NOTIFICATION_RABBIT_PASSWORD:?Set ORDERFLOW_NOTIFICATION_RABBIT_PASSWORD}
+
+  gateway:
+    <<: *java
+    image: orderflow/gateway:${ORDERFLOW_IMAGE_TAG:-local}
+    build:
+      context: .
+      dockerfile: infrastructure/containers/Dockerfile.backend
+      target: gateway
+    mem_limit: ${ORDERFLOW_GATEWAY_MEMORY:-320m}
+    networks: [edge, application, orderflow-network]
+    depends_on:
+      auth: {condition: service_healthy}
+      order: {condition: service_healthy}
+      inventory: {condition: service_healthy}
+      payment: {condition: service_healthy}
+      notification: {condition: service_healthy}
+    environment:
+      <<: *java-env
+      JAVA_TOOL_OPTIONS: "${ORDERFLOW_GATEWAY_JAVA_OPTS:--XX:MaxRAMPercentage=45 -XX:MaxDirectMemorySize=48m -Dio.netty.allocator.numDirectArenas=2 -XX:ActiveProcessorCount=2 -XX:+UseSerialGC -Xss512k -XX:+ExitOnOutOfMemoryError}"
+      SPRING_CLOUD_GATEWAY_SERVER_WEBFLUX_HTTPCLIENT_RESPONSETIMEOUT: ${ORDERFLOW_RELEASE_HTTP_TIMEOUT:-12s}
+      ORDERFLOW_GATEWAY_CIRCUIT_BREAKER_TIMEOUT_MS: ${ORDERFLOW_RELEASE_CIRCUIT_TIMEOUT_MS:-14000}
+      ORDERFLOW_AUTH_HOST: auth
+      ORDERFLOW_ORDER_HOST: order
+      ORDERFLOW_INVENTORY_HOST: inventory
+      ORDERFLOW_PAYMENT_HOST: payment
+      ORDERFLOW_NOTIFICATION_HOST: notification
+      ORDERFLOW_GATEWAY_CORSALLOWEDORIGINS: ${ORDERFLOW_PUBLIC_ORIGIN:-http://127.0.0.1:8074}
+
+  frontend:
+    image: orderflow/frontend:${ORDERFLOW_IMAGE_TAG:-local}
+    build:
+      context: .
+      dockerfile: infrastructure/containers/Dockerfile.frontend
+    restart: unless-stopped
+    read_only: true
+    tmpfs: ["/tmp:size=32m,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 48m
+    logging: *logging
+    stop_grace_period: 15s
+    ports:
+      - "127.0.0.1:${ORDERFLOW_DEPLOY_PORT:-8074}:8080"
+    depends_on:
+      gateway: {condition: service_healthy}
+    networks: [edge]
+
+volumes:
+  orderflow_postgres_data:
+    name: ${COMPOSE_PROJECT_NAME:-orderflow-release}-postgres
+  orderflow_redis_data:
+    name: ${COMPOSE_PROJECT_NAME:-orderflow-release}-redis
+  orderflow_rabbitmq_data:
+    name: ${COMPOSE_PROJECT_NAME:-orderflow-release}-rabbitmq
+
+networks:
+  orderflow-network:
+    name: ${COMPOSE_PROJECT_NAME:-orderflow-release}-data
+    internal: true
+  edge:
+    driver: bridge
+  application:
+    internal: true

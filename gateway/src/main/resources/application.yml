@@ -3,142 +3,144 @@ spring:
     name: api-gateway
   cloud:
     gateway:
-      httpclient:
-        connect-timeout: 2000
-        response-timeout: 8s
-      default-filters:
-        - DedupeResponseHeader=Access-Control-Allow-Credentials Access-Control-Allow-Origin
-        - RemoveRequestHeader=X-OrderFlow-Metrics-Key
-      routes:
-        - id: auth-service-api
-          uri: http://${ORDERFLOW_AUTH_HOST:localhost}:${ORDERFLOW_AUTH_PORT:8081}
-          predicates:
-            - Path=/api/v1/auth/**,/.well-known/jwks.json
-          filters:
-            - name: CircuitBreaker
-              args:
-                name: auth-service-gw
-                fallbackUri: forward:/fallback/auth-service
-                statusCodes:
-                  - 502
-                  - 503
-                  - 504
-        - id: auth-service-direct
-          uri: http://${ORDERFLOW_AUTH_HOST:localhost}:${ORDERFLOW_AUTH_PORT:8081}
-          predicates:
-            - Path=/services/auth/**
-          filters:
-            - StripPrefix=2
-        - id: auth-service-system
-          uri: http://${ORDERFLOW_AUTH_HOST:localhost}:${ORDERFLOW_AUTH_PORT:8081}
-          predicates:
-            - Path=/api/v1/auth/system/**
-          filters:
-            - RewritePath=/api/v1/auth/system/(?<segment>.*), /api/v1/system/$\{segment}
+      server:
+        webflux:
+          httpclient:
+            connect-timeout: 2000
+            response-timeout: 8s
+          default-filters:
+            - DedupeResponseHeader=Access-Control-Allow-Credentials Access-Control-Allow-Origin
+            - RemoveRequestHeader=X-OrderFlow-Metrics-Key
+          routes:
+            - id: auth-service-api
+              uri: http://${ORDERFLOW_AUTH_HOST:localhost}:${ORDERFLOW_AUTH_PORT:8081}
+              predicates:
+                - Path=/api/v1/auth/**,/.well-known/jwks.json
+              filters:
+                - name: CircuitBreaker
+                  args:
+                    name: auth-service-gw
+                    fallbackUri: forward:/fallback/auth-service
+                    statusCodes:
+                      - 502
+                      - 503
+                      - 504
+            - id: auth-service-direct
+              uri: http://${ORDERFLOW_AUTH_HOST:localhost}:${ORDERFLOW_AUTH_PORT:8081}
+              predicates:
+                - Path=/services/auth/**
+              filters:
+                - StripPrefix=2
+            - id: auth-service-system
+              uri: http://${ORDERFLOW_AUTH_HOST:localhost}:${ORDERFLOW_AUTH_PORT:8081}
+              predicates:
+                - Path=/api/v1/auth/system/**
+              filters:
+                - RewritePath=/api/v1/auth/system/(?<segment>.*), /api/v1/system/$\{segment}
 
-        - id: order-service-direct
-          uri: http://${ORDERFLOW_ORDER_HOST:localhost}:${ORDERFLOW_ORDER_PORT:8082}
-          predicates:
-            - Path=/services/orders/**
-          filters:
-            - StripPrefix=2
-        - id: order-service-system
-          uri: http://${ORDERFLOW_ORDER_HOST:localhost}:${ORDERFLOW_ORDER_PORT:8082}
-          predicates:
-            - Path=/api/v1/orders/system/**
-          filters:
-            - RewritePath=/api/v1/orders/system/(?<segment>.*), /api/v1/system/$\{segment}
-        - id: order-service-api
-          uri: http://${ORDERFLOW_ORDER_HOST:localhost}:${ORDERFLOW_ORDER_PORT:8082}
-          predicates:
-            - Path=/api/v1/orders/**,/api/v1/events/**,/api/v1/incidents/**
-          filters:
-            - name: CircuitBreaker
-              args:
-                name: order-service-gw
-                fallbackUri: forward:/fallback/order-service
-                statusCodes:
-                  - 502
-                  - 503
-                  - 504
+            - id: order-service-direct
+              uri: http://${ORDERFLOW_ORDER_HOST:localhost}:${ORDERFLOW_ORDER_PORT:8082}
+              predicates:
+                - Path=/services/orders/**
+              filters:
+                - StripPrefix=2
+            - id: order-service-system
+              uri: http://${ORDERFLOW_ORDER_HOST:localhost}:${ORDERFLOW_ORDER_PORT:8082}
+              predicates:
+                - Path=/api/v1/orders/system/**
+              filters:
+                - RewritePath=/api/v1/orders/system/(?<segment>.*), /api/v1/system/$\{segment}
+            - id: order-service-api
+              uri: http://${ORDERFLOW_ORDER_HOST:localhost}:${ORDERFLOW_ORDER_PORT:8082}
+              predicates:
+                - Path=/api/v1/orders/**,/api/v1/events/**,/api/v1/incidents/**
+              filters:
+                - name: CircuitBreaker
+                  args:
+                    name: order-service-gw
+                    fallbackUri: forward:/fallback/order-service
+                    statusCodes:
+                      - 502
+                      - 503
+                      - 504
 
-        - id: inventory-service-direct
-          uri: http://${ORDERFLOW_INVENTORY_HOST:localhost}:${ORDERFLOW_INVENTORY_PORT:8083}
-          predicates:
-            - Path=/services/inventory/**
-          filters:
-            - StripPrefix=2
-        - id: inventory-service-system
-          uri: http://${ORDERFLOW_INVENTORY_HOST:localhost}:${ORDERFLOW_INVENTORY_PORT:8083}
-          predicates:
-            - Path=/api/v1/inventory/system/**
-          filters:
-            - RewritePath=/api/v1/inventory/system/(?<segment>.*), /api/v1/system/$\{segment}
-        - id: inventory-service-api
-          uri: http://${ORDERFLOW_INVENTORY_HOST:localhost}:${ORDERFLOW_INVENTORY_PORT:8083}
-          predicates:
-            - Path=/api/v1/inventory/**
-          filters:
-            - name: CircuitBreaker
-              args:
-                name: inventory-service-gw
-                fallbackUri: forward:/fallback/inventory-service
-                statusCodes:
-                  - 502
-                  - 503
-                  - 504
+            - id: inventory-service-direct
+              uri: http://${ORDERFLOW_INVENTORY_HOST:localhost}:${ORDERFLOW_INVENTORY_PORT:8083}
+              predicates:
+                - Path=/services/inventory/**
+              filters:
+                - StripPrefix=2
+            - id: inventory-service-system
+              uri: http://${ORDERFLOW_INVENTORY_HOST:localhost}:${ORDERFLOW_INVENTORY_PORT:8083}
+              predicates:
+                - Path=/api/v1/inventory/system/**
+              filters:
+                - RewritePath=/api/v1/inventory/system/(?<segment>.*), /api/v1/system/$\{segment}
+            - id: inventory-service-api
+              uri: http://${ORDERFLOW_INVENTORY_HOST:localhost}:${ORDERFLOW_INVENTORY_PORT:8083}
+              predicates:
+                - Path=/api/v1/inventory/**
+              filters:
+                - name: CircuitBreaker
+                  args:
+                    name: inventory-service-gw
+                    fallbackUri: forward:/fallback/inventory-service
+                    statusCodes:
+                      - 502
+                      - 503
+                      - 504
 
-        - id: payment-service-direct
-          uri: http://${ORDERFLOW_PAYMENT_HOST:localhost}:${ORDERFLOW_PAYMENT_PORT:8084}
-          predicates:
-            - Path=/services/payments/**
-          filters:
-            - StripPrefix=2
-        - id: payment-service-system
-          uri: http://${ORDERFLOW_PAYMENT_HOST:localhost}:${ORDERFLOW_PAYMENT_PORT:8084}
-          predicates:
-            - Path=/api/v1/payments/system/**
-          filters:
-            - RewritePath=/api/v1/payments/system/(?<segment>.*), /api/v1/system/$\{segment}
-        - id: payment-service-api
-          uri: http://${ORDERFLOW_PAYMENT_HOST:localhost}:${ORDERFLOW_PAYMENT_PORT:8084}
-          predicates:
-            - Path=/api/v1/payments/**
-          filters:
-            - name: CircuitBreaker
-              args:
-                name: payment-service-gw
-                fallbackUri: forward:/fallback/payment-service
-                statusCodes:
-                  - 502
-                  - 503
-                  - 504
+            - id: payment-service-direct
+              uri: http://${ORDERFLOW_PAYMENT_HOST:localhost}:${ORDERFLOW_PAYMENT_PORT:8084}
+              predicates:
+                - Path=/services/payments/**
+              filters:
+                - StripPrefix=2
+            - id: payment-service-system
+              uri: http://${ORDERFLOW_PAYMENT_HOST:localhost}:${ORDERFLOW_PAYMENT_PORT:8084}
+              predicates:
+                - Path=/api/v1/payments/system/**
+              filters:
+                - RewritePath=/api/v1/payments/system/(?<segment>.*), /api/v1/system/$\{segment}
+            - id: payment-service-api
+              uri: http://${ORDERFLOW_PAYMENT_HOST:localhost}:${ORDERFLOW_PAYMENT_PORT:8084}
+              predicates:
+                - Path=/api/v1/payments/**
+              filters:
+                - name: CircuitBreaker
+                  args:
+                    name: payment-service-gw
+                    fallbackUri: forward:/fallback/payment-service
+                    statusCodes:
+                      - 502
+                      - 503
+                      - 504
 
-        - id: notification-service-direct
-          uri: http://${ORDERFLOW_NOTIFICATION_HOST:localhost}:${ORDERFLOW_NOTIFICATION_PORT:8085}
-          predicates:
-            - Path=/services/notifications/**
-          filters:
-            - StripPrefix=2
-        - id: notification-service-system
-          uri: http://${ORDERFLOW_NOTIFICATION_HOST:localhost}:${ORDERFLOW_NOTIFICATION_PORT:8085}
-          predicates:
-            - Path=/api/v1/notifications/system/**
-          filters:
-            - RewritePath=/api/v1/notifications/system/(?<segment>.*), /api/v1/system/$\{segment}
-        - id: notification-service-api
-          uri: http://${ORDERFLOW_NOTIFICATION_HOST:localhost}:${ORDERFLOW_NOTIFICATION_PORT:8085}
-          predicates:
-            - Path=/api/v1/notifications/**
-          filters:
-            - name: CircuitBreaker
-              args:
-                name: notification-service-gw
-                fallbackUri: forward:/fallback/notification-service
-                statusCodes:
-                  - 502
-                  - 503
-                  - 504
+            - id: notification-service-direct
+              uri: http://${ORDERFLOW_NOTIFICATION_HOST:localhost}:${ORDERFLOW_NOTIFICATION_PORT:8085}
+              predicates:
+                - Path=/services/notifications/**
+              filters:
+                - StripPrefix=2
+            - id: notification-service-system
+              uri: http://${ORDERFLOW_NOTIFICATION_HOST:localhost}:${ORDERFLOW_NOTIFICATION_PORT:8085}
+              predicates:
+                - Path=/api/v1/notifications/system/**
+              filters:
+                - RewritePath=/api/v1/notifications/system/(?<segment>.*), /api/v1/system/$\{segment}
+            - id: notification-service-api
+              uri: http://${ORDERFLOW_NOTIFICATION_HOST:localhost}:${ORDERFLOW_NOTIFICATION_PORT:8085}
+              predicates:
+                - Path=/api/v1/notifications/**
+              filters:
+                - name: CircuitBreaker
+                  args:
+                    name: notification-service-gw
+                    fallbackUri: forward:/fallback/notification-service
+                    statusCodes:
+                      - 502
+                      - 503
+                      - 504
 
 server:
   port: ${ORDERFLOW_GATEWAY_PORT:8080}

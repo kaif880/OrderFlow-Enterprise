@@ -1,11 +1,13 @@
 param(
     [ValidatePattern('^[a-zA-Z0-9_.:/-]+$')][string]$VirtualHost = 'orderflow',
-    [ValidatePattern('^[a-zA-Z0-9.-]+$')][string]$ApplicationHost = 'host.docker.internal'
+    [ValidatePattern('^[a-zA-Z0-9.-]+$')][string]$ApplicationHost = 'host.docker.internal',
+    [string]$RuntimeDirectory = '.local/monitoring',
+    [switch]$ContainerTargets
 )
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$runtime = Join-Path $root '.local/monitoring'
+$runtime = if ([IO.Path]::IsPathRooted($RuntimeDirectory)) { $RuntimeDirectory } else { Join-Path $root $RuntimeDirectory }
 $null = New-Item -ItemType Directory -Force $runtime
 
 function Get-OrCreateSecret([string]$Name) {
@@ -37,6 +39,15 @@ $grafana = [IO.File]::ReadAllText((Join-Path $root 'monitoring/grafana/datasourc
 [IO.File]::WriteAllText((Join-Path $runtime 'datasource.yml'), $grafana.Replace('__PROMETHEUS_READER__', $reader))
 
 $prometheus = [IO.File]::ReadAllText((Join-Path $root 'monitoring/prometheus/prometheus.yml'))
-$prometheus = $prometheus.Replace('vhost: ["orderflow"]', 'vhost: ["' + $VirtualHost + '"]').Replace('host.docker.internal:', $ApplicationHost + ':')
+$prometheus = $prometheus.Replace('vhost: ["orderflow"]', 'vhost: ["' + $VirtualHost + '"]')
+if ($ContainerTargets) {
+    $targets = @('gateway', 'auth', 'order', 'inventory', 'payment', 'notification')
+    for ($index = 0; $index -lt $targets.Count; $index++) {
+        $port = 8080 + $index
+        $prometheus = $prometheus.Replace("host.docker.internal:${port}", "$($targets[$index]):${port}")
+    }
+} else {
+    $prometheus = $prometheus.Replace('host.docker.internal:', $ApplicationHost + ':')
+}
 [IO.File]::WriteAllText((Join-Path $runtime 'prometheus.yml'), $prometheus)
-'Monitoring configuration is ready under .local/monitoring.'
+"Monitoring configuration is ready under $runtime."

@@ -1,0 +1,53 @@
+# syntax=docker/dockerfile:1.7
+FROM eclipse-temurin:21.0.11_10-jdk-alpine-3.23@sha256:1ff763083f2993d57d0bf374ab10bb3e2cb873af6c13a04458ebbd3e0337dc76 AS build
+WORKDIR /workspace
+COPY --chmod=0755 mvnw ./mvnw
+COPY .mvn/wrapper/maven-wrapper.properties .mvn/wrapper/
+RUN ./mvnw --version
+COPY pom.xml ./
+COPY libs/ libs/
+COPY gateway/ gateway/
+COPY services/ services/
+# The release workflow runs the complete reactor with real integration dependencies before building images.
+RUN --mount=type=cache,id=orderflow-maven,target=/root/.m2/repository,sharing=locked \
+    ./mvnw -B -ntp -Dmaven.test.skip=true package
+
+FROM eclipse-temurin:21.0.11_10-jre-alpine-3.23@sha256:3f08b13888f595cc49edabea7250ba69499ba25602b267da591720769400e08c AS runtime
+RUN addgroup -S -g 10001 orderflow && adduser -S -D -H -u 10001 -G orderflow orderflow
+WORKDIR /app
+USER 10001:10001
+ENV HOME=/tmp \
+    JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=55 -XX:ActiveProcessorCount=2 -XX:+UseSerialGC -Xss512k -XX:+ExitOnOutOfMemoryError"
+HEALTHCHECK --interval=10s --timeout=4s --start-period=75s --retries=6 \
+    CMD wget -q -O /dev/null "http://127.0.0.1:${APP_PORT}/actuator/health"
+ENTRYPOINT ["java", "-jar", "/app/application.jar"]
+
+FROM runtime AS gateway
+ENV APP_PORT=8080
+EXPOSE 8080
+COPY --from=build --chown=10001:10001 /workspace/gateway/target/gateway-*.jar /app/application.jar
+
+FROM runtime AS auth
+ENV APP_PORT=8081
+EXPOSE 8081
+COPY --from=build --chown=10001:10001 /workspace/services/auth-service/target/auth-service-*.jar /app/application.jar
+
+FROM runtime AS order
+ENV APP_PORT=8082
+EXPOSE 8082
+COPY --from=build --chown=10001:10001 /workspace/services/order-service/target/order-service-*.jar /app/application.jar
+
+FROM runtime AS inventory
+ENV APP_PORT=8083
+EXPOSE 8083
+COPY --from=build --chown=10001:10001 /workspace/services/inventory-service/target/inventory-service-*.jar /app/application.jar
+
+FROM runtime AS payment
+ENV APP_PORT=8084
+EXPOSE 8084
+COPY --from=build --chown=10001:10001 /workspace/services/payment-service/target/payment-service-*.jar /app/application.jar
+
+FROM runtime AS notification
+ENV APP_PORT=8085
+EXPOSE 8085
+COPY --from=build --chown=10001:10001 /workspace/services/notification-service/target/notification-service-*.jar /app/application.jar
