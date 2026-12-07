@@ -1,6 +1,7 @@
 package com.orderflow.auth;
 
 import com.orderflow.auth.domain.RefreshToken;
+import org.springframework.test.annotation.DirtiesContext;
 import com.orderflow.auth.domain.User;
 import com.orderflow.auth.dto.AuthDtos.AuthIssuedResult;
 import com.orderflow.auth.dto.AuthDtos.LoginRequest;
@@ -34,9 +35,10 @@ import java.util.concurrent.TimeUnit;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+@Testcontainers
 @SpringBootTest
 @ActiveProfiles("test")
-@Testcontainers(disabledWithoutDocker = true)
+@DirtiesContext
 class AuthPostgresContainerIntegrationTest {
 
     @Container

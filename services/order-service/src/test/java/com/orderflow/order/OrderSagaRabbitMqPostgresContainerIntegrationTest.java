@@ -1,6 +1,8 @@
 package com.orderflow.order;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.micrometer.core.instrument.MeterRegistry;
+import org.springframework.test.annotation.DirtiesContext;
 import com.orderflow.common.contract.BusinessException;
 import com.orderflow.common.contract.events.EventTypes;
 import com.orderflow.common.contract.events.MessagingTopology;
@@ -64,10 +66,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.when;
 
+@Testcontainers
 @SpringBootTest
 @ActiveProfiles("test")
-@Testcontainers(disabledWithoutDocker = true)
+@DirtiesContext
 class OrderSagaRabbitMqPostgresContainerIntegrationTest {
+
+    @Autowired private MeterRegistry meters;
 
     @Container
     static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine")
@@ -142,6 +147,11 @@ class OrderSagaRabbitMqPostgresContainerIntegrationTest {
 
     @Test
     void asyncSagaHappyPathDuplicatesOutOfOrderCompensationDlqAndManualReplay() throws Exception {
+        var completedTimer = meters.get("orderflow.saga.execution").tag("outcome", "COMPLETED").timer();
+        assertThat(completedTimer.count()).isZero();
+        for (String outcome : List.of("COMPENSATED", "FAILED", "MANUAL_INTERVENTION_REQUIRED")) {
+            assertThat(meters.get("orderflow.saga.execution").tag("outcome", outcome).timer().count()).isZero();
+        }
         Integer migrations = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM flyway_schema_history WHERE success = true", Integer.class);
         assertThat(migrations).isEqualTo(5);
@@ -208,6 +218,7 @@ class OrderSagaRabbitMqPostgresContainerIntegrationTest {
         );
         sendToEvents(MessagingTopology.RK_INV_REPLY_CONFIRMED, confirmedReply);
         awaitCondition(() -> sagaRepository.findById(saga.getId()).orElseThrow().getStatus() == SagaExecutionStatus.COMPLETED);
+        awaitCondition(() -> completedTimer.count() == 1);
         assertThat(orderRepository.findById(created.id()).orElseThrow().getStatus()).isEqualTo(OrderStatus.CONFIRMED);
 
         // Verify unrestricted replay is blocked on COMPLETED saga / PUBLISHED outbox
@@ -225,6 +236,7 @@ class OrderSagaRabbitMqPostgresContainerIntegrationTest {
         );
         sendToEvents(MessagingTopology.RK_INV_REPLY_RESERVED, lateReserve);
         awaitCondition(() -> inboxRepository.findByEventId(lateReserve.eventId()).isPresent());
+        assertThat(completedTimer.count()).isEqualTo(1);
         assertThat(orderRepository.findById(created.id()).orElseThrow().getStatus()).isEqualTo(OrderStatus.CONFIRMED);
 
         // 6. Poison message -> DLQ routing (orderflow.order.saga.dlq)

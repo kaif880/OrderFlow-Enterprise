@@ -1,9 +1,11 @@
 package com.orderflow.gateway;
 
 import com.orderflow.common.contract.CorrelationConstants;
+import com.orderflow.common.contract.MetricsScrapeAccess;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.reactive.AutoConfigureWebTestClient;
+import org.springframework.boot.test.autoconfigure.actuate.observability.AutoConfigureObservability;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpHeaders;
 import org.springframework.test.context.ActiveProfiles;
@@ -16,12 +18,15 @@ import java.util.List;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @AutoConfigureWebTestClient
+@AutoConfigureObservability
 @ActiveProfiles("test")
 class OrderFlowGatewayApplicationTests {
+    private static final String SCRAPE_FIXTURE = "scrape-fixture-".repeat(3);
 
     @DynamicPropertySource
     static void jwtProps(DynamicPropertyRegistry registry) {
         registry.add("orderflow.security.jwt.public-key-pem", () -> TestJwtTokens.PUBLIC_KEY_PEM);
+        registry.add("orderflow.monitoring.scrape-key", () -> SCRAPE_FIXTURE);
     }
 
     @Autowired
@@ -78,6 +83,26 @@ class OrderFlowGatewayApplicationTests {
                 .jsonPath("$.data.totalServices").isEqualTo(5)
                 .jsonPath("$.data.businessTelemetryAvailable").isEqualTo(false)
                 .jsonPath("$.data.services.length()").isEqualTo(5);
+    }
+
+    @Test
+    void monitoringRoleMatrixAndScrapeKeyCannotGrantBusinessAccess() {
+        webTestClient.get().uri("/api/v1/platform/monitoring")
+                .header(MetricsScrapeAccess.HEADER, SCRAPE_FIXTURE).exchange().expectStatus().isUnauthorized();
+        for (String role : List.of("OPERATIONS_MANAGER", "INVENTORY_MANAGER", "FINANCE_MANAGER", "VIEWER")) {
+            webTestClient.get().uri("/api/v1/platform/monitoring")
+                    .headers(headers -> headers.setBearerAuth(validJwt(List.of(role))))
+                    .exchange().expectStatus().isForbidden();
+        }
+        webTestClient.get().uri("/api/v1/platform/monitoring")
+                .headers(headers -> headers.setBearerAuth(validJwt(List.of("ADMIN"))))
+                .exchange().expectStatus().isOk().expectBody().jsonPath("$.data.status").isEqualTo("DISABLED");
+        webTestClient.get().uri("/actuator/prometheus").exchange().expectStatus().isUnauthorized();
+        webTestClient.get().uri("/actuator/prometheus")
+                .header(MetricsScrapeAccess.HEADER, SCRAPE_FIXTURE).exchange().expectStatus().isOk();
+        webTestClient.get().uri("/actuator/prometheus")
+                .header(MetricsScrapeAccess.HEADER, SCRAPE_FIXTURE, SCRAPE_FIXTURE)
+                .exchange().expectStatus().isUnauthorized();
     }
 
     @Test

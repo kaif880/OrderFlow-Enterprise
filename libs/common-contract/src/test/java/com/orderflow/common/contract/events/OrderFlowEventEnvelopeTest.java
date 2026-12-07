@@ -88,6 +88,19 @@ class OrderFlowEventEnvelopeTest {
     }
 
     @Test
+    void eventCredentialsAreRejectedWithoutEchoingTheirValues() {
+        for (String json : new String[]{
+                "{\"nested\":[{\"refresh_token\":\"test-marker\"}]}",
+                "{\"payload\":{\"accessToken\":\"test-marker\"}}",
+                "{\"reason\":\"eyJhbGciOiJSUzI1NiJ9.fixturePayload.fixtureSignature\"}"}) {
+            assertThatThrownBy(() -> EventSensitiveDataGuard.assertSafePayload(json))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageNotContaining("test-marker")
+                    .hasMessageNotContaining("fixtureSignature");
+        }
+    }
+
+    @Test
     void sensitiveDataGuardAllowsLegitimateSchemaStampedIdentifiersAndUuids() {
         String safeJson = """
                 {

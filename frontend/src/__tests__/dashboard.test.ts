@@ -2,11 +2,38 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { findCommands } from '../config/commands';
 import { orderStatusRows } from '../config/overviewMetrics';
+import { paymentActions } from '../config/paymentActions';
+import { canMutatePayments } from '../config/rbac';
 import { getRecordSort, serializeCsv } from '../config/recordFilters';
 import { validRecoveryReason } from '../config/recoveryReason';
 import { parseTheme, resolveTheme } from '../config/theme';
 import type { RoleName } from '../types/auth';
 import type { OrderMetricsSummary } from '../types/order';
+import type { PaymentDetailRecord } from '../types/payment';
+
+test('payment actions enforce lifecycle and permissions through settlement and compensation', () => {
+  const transitions: [PaymentDetailRecord['status'], PaymentDetailRecord['orderSyncStatus'], number, string[]][] = [
+    ['PENDING', 'LOCKED', 0, ['canCancel', 'canRetry']],
+    ['AUTHORIZED', 'LOCKED', 0, ['canCapture', 'canVoid']],
+    ['CAPTURED', 'SYNCHRONIZED', 12, ['canRefund']],
+    ['PARTIALLY_REFUNDED', 'SYNCHRONIZED', 0.01, ['canRefund']],
+    ['PARTIALLY_REFUNDED', 'SYNCHRONIZED', 0, []],
+    ['CAPTURED', 'COMPENSATION_PENDING', 0, ['canRetry']],
+    ['FAILED', 'NONE', 0, ['canRetry']],
+    ['REFUNDED', 'COMPENSATED', 0, []],
+  ];
+  for (const [status, orderSyncStatus, refundableAmount, expected] of transitions) {
+    const payment = { status, orderSyncStatus, refundableAmount };
+    for (const role of ['ADMIN', 'FINANCE_MANAGER']) {
+      const enabled = Object.entries(paymentActions(payment, canMutatePayments([role])))
+        .filter(([, available]) => available).map(([action]) => action);
+      assert.deepEqual(enabled, expected);
+    }
+    for (const role of ['OPERATIONS_MANAGER', 'INVENTORY_MANAGER', 'VIEWER']) {
+      assert.ok(Object.values(paymentActions(payment, canMutatePayments([role]))).every(value => !value));
+    }
+  }
+});
 
 test('search exposes only destinations allowed for each operator role', () => {
   const cases: [RoleName, string[], string[]][] = [

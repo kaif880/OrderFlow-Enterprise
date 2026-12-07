@@ -1,12 +1,13 @@
 package com.orderflow.payment.client;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.orderflow.common.contract.ApiResponse;
 import com.orderflow.common.contract.CorrelationConstants;
 import com.orderflow.common.contract.ErrorCode;
+import com.orderflow.common.contract.ServiceTokenExchange;
 import com.orderflow.payment.client.OrderClientException.FailureCategory;
 import com.orderflow.payment.config.PaymentProperties;
 import org.slf4j.MDC;
+import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
@@ -15,7 +16,6 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 
 import java.time.Instant;
-import java.util.Map;
 import java.util.concurrent.locks.ReentrantLock;
 
 @Component
@@ -23,15 +23,13 @@ public class ServiceTokenClient {
 
     private final PaymentProperties.ServiceAuthProperties properties;
     private final RestClient restClient;
-    private final ObjectMapper objectMapper;
     private final ReentrantLock lock = new ReentrantLock();
 
     private volatile String cachedToken;
     private volatile Instant expiresAt = Instant.EPOCH;
 
-    public ServiceTokenClient(PaymentProperties paymentProperties, ObjectMapper objectMapper) {
+    public ServiceTokenClient(PaymentProperties paymentProperties) {
         this.properties = paymentProperties.getServiceAuth();
-        this.objectMapper = objectMapper;
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout((int) properties.getConnectTimeoutMs());
         factory.setReadTimeout((int) properties.getReadTimeoutMs());
@@ -75,18 +73,16 @@ public class ServiceTokenClient {
             RestClient.RequestBodySpec req = restClient.post()
                     .uri("/api/v1/auth/internal/service-token")
                     .contentType(MediaType.APPLICATION_JSON)
-                    .body(Map.of(
-                            "clientId", properties.getClientId(),
-                            "clientSecret", properties.getClientSecret()
-                    ));
+                    .body(new ServiceTokenExchange.Request(properties.getClientId(), properties.getClientSecret()));
             String corrId = MDC.get(CorrelationConstants.CORRELATION_ID_MDC_KEY);
             if (corrId != null && !corrId.isBlank()) {
                 req.header(CorrelationConstants.CORRELATION_ID_HEADER, corrId);
             }
-            String raw = req.retrieve().body(String.class);
-            JsonNode data = objectMapper.readTree(raw).path("data");
-            String token = data.path("accessToken").asText(null);
-            long ttl = data.path("expiresInSeconds").asLong(300);
+            ApiResponse<ServiceTokenExchange.Response> response = req.retrieve()
+                    .body(new ParameterizedTypeReference<>() { });
+            ServiceTokenExchange.Response data = response != null && response.success() ? response.data() : null;
+            String token = data == null ? null : data.accessToken();
+            long ttl = data == null || data.expiresInSeconds() == null ? 300 : data.expiresInSeconds();
             if (token == null || token.isBlank()) {
                 throw new OrderClientException(
                         FailureCategory.TRANSIENT_UNAVAILABLE, ErrorCode.DOWNSTREAM_UNAVAILABLE, 502,
@@ -102,8 +98,7 @@ public class ServiceTokenClient {
                             ? FailureCategory.TERMINAL_AUTH : FailureCategory.TRANSIENT_UNAVAILABLE,
                     ErrorCode.DOWNSTREAM_UNAVAILABLE,
                     ex.getStatusCode().value(),
-                    "Failed to obtain payment service token: HTTP " + ex.getStatusCode().value(),
-                    ex
+                    "Failed to obtain payment service token: HTTP " + ex.getStatusCode().value()
             );
         } catch (ResourceAccessException ex) {
             throw new OrderClientException(
@@ -116,8 +111,7 @@ public class ServiceTokenClient {
         } catch (Exception ex) {
             throw new OrderClientException(
                     FailureCategory.TRANSIENT_UNAVAILABLE, ErrorCode.DOWNSTREAM_UNAVAILABLE, 502,
-                    "Invalid JSON from Auth Service",
-                    ex
+                    "Invalid JSON from Auth Service"
             );
         }
     }

@@ -1,6 +1,7 @@
 package com.orderflow.inventory;
 
 import com.orderflow.common.contract.BusinessException;
+import org.springframework.test.annotation.DirtiesContext;
 import com.orderflow.common.contract.ErrorCode;
 import com.orderflow.inventory.domain.InventoryStock;
 import com.orderflow.inventory.domain.Product;
@@ -50,9 +51,10 @@ import java.util.concurrent.TimeUnit;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+@Testcontainers
 @SpringBootTest
 @ActiveProfiles("test")
-@Testcontainers(disabledWithoutDocker = true)
+@DirtiesContext
 class InventoryPostgresContainerIntegrationTest {
 
     @Container

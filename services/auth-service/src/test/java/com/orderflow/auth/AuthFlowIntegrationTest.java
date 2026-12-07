@@ -16,9 +16,12 @@ import com.orderflow.common.contract.SecurityRole;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -40,9 +43,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest
+@SpringBootTest(properties = "logging.level.org.springframework.web=DEBUG")
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
+@ExtendWith(OutputCaptureExtension.class)
 class AuthFlowIntegrationTest {
 
     private static final String ADMIN_EMAIL = "admin.test@orderflow.local";
@@ -91,6 +95,28 @@ class AuthFlowIntegrationTest {
         User admin = new User(ADMIN_EMAIL, passwordEncoder.encode(ADMIN_PASSWORD), "Admin Tester", true);
         admin.replaceRoles(Set.of(adminRole));
         userRepository.save(admin);
+    }
+
+    @Test
+    void transportAndDebugLogsDoNotEchoCredentials(CapturedOutput output) throws Exception {
+        MvcResult login = mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new com.orderflow.auth.dto.AuthDtos.LoginRequest(ADMIN_EMAIL, ADMIN_PASSWORD))))
+                .andExpect(status().isOk()).andReturn();
+        String access = readDataField(login, "accessToken");
+        String refresh = login.getResponse().getCookie(SecurityConstants.REFRESH_COOKIE_NAME).getValue();
+        String invalid = "short-value";
+        MvcResult rejected = mockMvc.perform(post("/api/v1/auth/change-password")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + access)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                new com.orderflow.auth.dto.AuthDtos.ChangePasswordRequest(ADMIN_PASSWORD, invalid))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.fieldErrors[0].field").value("newPassword"))
+                .andExpect(jsonPath("$.error.fieldErrors[0].rejectedValue").doesNotExist())
+                .andReturn();
+        assertThat(rejected.getResponse().getContentAsString()).doesNotContain(ADMIN_PASSWORD, invalid, access, refresh);
+        assertThat(output.getAll()).contains("LoginRequest[REDACTED]").doesNotContain(ADMIN_PASSWORD, invalid, access, refresh);
     }
 
     @Test

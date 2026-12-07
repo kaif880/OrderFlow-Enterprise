@@ -2,6 +2,9 @@
 <configuration>
     <springProperty scope="context" name="APP_NAME" source="spring.application.name" defaultValue="orderflow-service"/>
     <springProperty scope="context" name="ENVIRONMENT" source="spring.profiles.active" defaultValue="default"/>
+    <!-- MVC exception summaries can contain raw rejected field values. -->
+    <logger name="org.springframework.web.servlet.mvc.method.annotation.ExceptionHandlerExceptionResolver" level="WARN"/>
+    <logger name="org.springframework.web.servlet.mvc.support.DefaultHandlerExceptionResolver" level="WARN"/>
 
     <springProfile name="dev">
         <appender name="JSON_CONSOLE" class="ch.qos.logback.core.ConsoleAppender">

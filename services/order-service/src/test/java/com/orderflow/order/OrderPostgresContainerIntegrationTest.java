@@ -1,6 +1,7 @@
 package com.orderflow.order;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import org.springframework.test.annotation.DirtiesContext;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.orderflow.order.domain.Customer;
 import com.orderflow.order.domain.OrderStatus;
@@ -50,9 +51,10 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+@Testcontainers
 @SpringBootTest
 @ActiveProfiles("test")
-@Testcontainers(disabledWithoutDocker = true)
+@DirtiesContext
 class OrderPostgresContainerIntegrationTest {
 
     @Container

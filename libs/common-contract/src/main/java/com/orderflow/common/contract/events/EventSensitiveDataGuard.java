@@ -31,11 +31,12 @@ public final class EventSensitiveDataGuard {
     private static final Pattern ORDER_NUMBER = Pattern.compile("ORD-(\\d{8})-[A-F0-9]{8}");
     private static final Pattern PAYMENT_NUMBER = Pattern.compile("PAY-(\\d{8})-[A-F0-9]{8}");
     private static final Pattern PAN_LIKE_DIGITS = Pattern.compile("\\b(?:\\d[ -]?){13,19}\\b");
-    private static final Pattern BEARER_JWT = Pattern.compile("(?i)bearer\\s+[a-z0-9\\-_]+\\.[a-z0-9\\-_]+\\.[a-z0-9\\-_]+");
-    private static final Pattern SECRET_FIELD_HINT = Pattern.compile("(?i)\"(?:password|clientsecret|secretkey|privatekey|cvv|cvc|cardnumber|pan)\"\\s*:");
+    private static final Pattern BEARER_JWT = Pattern.compile("(?i)(?:bearer\\s+[a-z0-9_-]+|eyJ[a-z0-9_-]{5,})\\.[a-z0-9_-]+\\.[a-z0-9_-]+");
+    private static final Pattern SECRET_FIELD_HINT = Pattern.compile("(?i)\"(?:password|current[-_]?password|new[-_]?password|client[-_]?secret|secret[-_]?key|private[-_]?key|access[-_]?token|refresh[-_]?token|authorization|cookie|cvv|cvc|card[-_]?number|pan)\"\\s*:");
 
     private static final Set<String> FORBIDDEN_FIELD_NAMES = Set.of(
-            "password", "clientsecret", "secretkey", "privatekey", "cvv", "cvc", "cardnumber", "pan"
+            "password", "currentpassword", "newpassword", "clientsecret", "secretkey", "privatekey",
+            "accesstoken", "refreshtoken", "authorization", "cookie", "cvv", "cvc", "cardnumber", "pan"
     );
 
     private static final Set<String> INVENTORY_REPLY_EVENTS = Set.of(
@@ -80,7 +81,8 @@ public final class EventSensitiveDataGuard {
             while (fields.hasNext()) {
                 Map.Entry<String, JsonNode> entry = fields.next();
                 String fieldName = entry.getKey();
-                if (FORBIDDEN_FIELD_NAMES.contains(fieldName.toLowerCase(Locale.ROOT))) {
+                String normalized = fieldName.toLowerCase(Locale.ROOT).replace("-", "").replace("_", "");
+                if (FORBIDDEN_FIELD_NAMES.contains(normalized)) {
                     throw new IllegalArgumentException("Refusing to serialize sensitive credential or card secret field into domain event");
                 }
                 scanCredentials(fieldName);

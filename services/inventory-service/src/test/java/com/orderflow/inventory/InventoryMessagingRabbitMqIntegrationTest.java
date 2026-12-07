@@ -1,6 +1,7 @@
 package com.orderflow.inventory;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.test.annotation.DirtiesContext;
 import com.orderflow.common.contract.events.EventTypes;
 import com.orderflow.common.contract.events.MessagingTopology;
 import com.orderflow.common.contract.events.OrderFlowEventEnvelope;
@@ -51,9 +52,10 @@ import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+@Testcontainers
 @SpringBootTest
 @ActiveProfiles("test")
-@Testcontainers(disabledWithoutDocker = true)
+@DirtiesContext
 class InventoryMessagingRabbitMqIntegrationTest {
 
     @Container

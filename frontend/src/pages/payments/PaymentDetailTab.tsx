@@ -8,6 +8,7 @@ import { Card } from '../../components/ui/Card';
 import { ErrorState } from '../../components/ui/ErrorState';
 import { LoadingState } from '../../components/ui/LoadingState';
 import { canMutatePayments } from '../../config/rbac';
+import { paymentActions } from '../../config/paymentActions';
 import { useAuth } from '../../context/AuthContext';
 import {
   cancelPayment,
@@ -159,17 +160,7 @@ export function PaymentDetailTab({ onChanged }: { onChanged: () => void }) {
     return <ErrorState title="Payment unavailable" message={error ?? 'Payment not found.'} onRetry={() => void load()} />;
   }
 
-  const canCapture = canPay && payment.status === 'AUTHORIZED';
-  const canVoid = canPay && payment.status === 'AUTHORIZED';
-  const canCancel = canPay && payment.status === 'PENDING';
-  const canRetry =
-    canPay &&
-    (payment.status === 'FAILED' ||
-      payment.status === 'PENDING' ||
-      payment.orderSyncStatus === 'CONFIRM_PENDING' ||
-      payment.orderSyncStatus === 'COMPENSATION_PENDING' ||
-      payment.orderSyncStatus === 'SYNC_FAILED');
-  const canRefund = canPay && (payment.status === 'CAPTURED' || payment.status === 'PARTIALLY_REFUNDED') && Number(payment.refundableAmount) > 0;
+  const { canCapture, canVoid, canCancel, canRetry, canRefund } = paymentActions(payment, canPay);
 
   return (
     <div className="space-y-5">

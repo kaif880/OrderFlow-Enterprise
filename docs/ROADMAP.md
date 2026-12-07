@@ -50,6 +50,6 @@ record the delivered scope. Checkpoint `a902401` completed Phase 6 with RabbitMQ
 - **Phase 7 — Advanced Concurrency and Reliability.** See the [Phase 7 verification report](PHASE_07_REPORT.md).
 - **Phase 8 — Premium Enterprise Dashboard.** See the [Phase 8 verification report](PHASE_08_REPORT.md).
 - **Phase 9 — Prometheus and Grafana Observability.** See the [Phase 9 verification report](PHASE_09_REPORT.md).
-- **Phase 10 — Advanced Automated Testing.** Pending.
+- **Phase 10 — Advanced Automated Testing.** See the [Phase 10 verification report](PHASE_10_REPORT.md).
 - **Phase 11 — DevOps and CI/CD.** GitHub Actions' Linux backend job reports `./mvnw: Permission denied` (exit 126). The Git index records `mvnw` as `100644`. Verify the executable mode, Linux line endings and wrapper invocation with `./mvnw -B verify` during Phase 11. The frontend and Compose validation jobs previously passed.
 - **Phase 12 — Final Enterprise Audit.** Pending.

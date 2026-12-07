@@ -48,6 +48,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import com.orderflow.common.metrics.CommittedMetrics;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -58,6 +59,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -88,7 +90,7 @@ public class OrderSagaCoordinator {
     private final ObjectProvider<IncidentManagementService> incidentServiceProvider;
     private final ObjectProvider<DistributedJobLock> jobLockProvider;
     private final TransactionTemplate txTemplate;
-    private final MeterRegistry metrics;
+    private final Map<SagaExecutionStatus, Timer> outcomeTimers = new EnumMap<>(SagaExecutionStatus.class);
 
     public OrderSagaCoordinator(
             OrderRepository orderRepository,
@@ -138,7 +140,13 @@ public class OrderSagaCoordinator {
         this.jobLockProvider = jobLockProvider;
         PlatformTransactionManager txMgr = txManagerProvider != null ? txManagerProvider.getIfAvailable() : null;
         this.txTemplate = txMgr != null ? new TransactionTemplate(txMgr) : null;
-        this.metrics = registry != null ? registry.getIfAvailable() : null;
+        MeterRegistry metrics = registry != null ? registry.getIfAvailable() : null;
+        if (metrics != null) {
+            for (SagaExecutionStatus outcome : List.of(SagaExecutionStatus.COMPLETED, SagaExecutionStatus.COMPENSATED,
+                    SagaExecutionStatus.FAILED, SagaExecutionStatus.MANUAL_INTERVENTION_REQUIRED)) {
+                outcomeTimers.put(outcome, metrics.timer("orderflow.saga.execution", "outcome", outcome.name()));
+            }
+        }
     }
 
     @Transactional
@@ -995,10 +1003,11 @@ public class OrderSagaCoordinator {
     private void advanceWithOutcome(SagaInstance saga, String state, String step, SagaExecutionStatus outcome, String reason) {
         SagaExecutionStatus previous = saga.getStatus();
         saga.advance(state, step, outcome, reason);
-        if (metrics != null && previous != outcome && saga.getStartedAt() != null) {
-            java.time.Duration elapsed = java.time.Duration.between(saga.getStartedAt(), Instant.now());
+        Timer timer = outcomeTimers.get(outcome);
+        if (timer != null && previous != outcome && saga.getStartedAt() != null) {
+            Duration elapsed = Duration.between(saga.getStartedAt(), Instant.now());
             if (!elapsed.isNegative()) {
-                CommittedMetrics.record(() -> metrics.timer("orderflow.saga.execution", "outcome", outcome.name()).record(elapsed));
+                CommittedMetrics.record(() -> timer.record(elapsed));
             }
         }
     }

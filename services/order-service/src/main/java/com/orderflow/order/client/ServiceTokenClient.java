@@ -1,13 +1,14 @@
 package com.orderflow.order.client;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.orderflow.common.contract.ApiResponse;
 import com.orderflow.common.contract.CorrelationConstants;
 import com.orderflow.common.contract.ErrorCode;
+import com.orderflow.common.contract.ServiceTokenExchange;
 import com.orderflow.order.config.OrderProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
+import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
@@ -16,7 +17,6 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 
 import java.time.Instant;
-import java.util.Map;
 import java.util.concurrent.locks.ReentrantLock;
 
 /**
@@ -30,15 +30,13 @@ public class ServiceTokenClient {
 
     private final OrderProperties.ServiceAuthProperties properties;
     private final RestClient restClient;
-    private final ObjectMapper objectMapper;
     private final ReentrantLock lock = new ReentrantLock();
 
     private volatile String cachedToken;
     private volatile Instant expiresAt = Instant.EPOCH;
 
-    public ServiceTokenClient(OrderProperties orderProperties, ObjectMapper objectMapper) {
+    public ServiceTokenClient(OrderProperties orderProperties) {
         this.properties = orderProperties.getServiceAuth();
-        this.objectMapper = objectMapper;
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout((int) properties.getConnectTimeoutMs());
         factory.setReadTimeout((int) properties.getReadTimeoutMs());
@@ -85,20 +83,17 @@ public class ServiceTokenClient {
             RestClient.RequestBodySpec req = restClient.post()
                     .uri("/api/v1/auth/internal/service-token")
                     .contentType(MediaType.APPLICATION_JSON)
-                    .body(Map.of(
-                            "clientId", properties.getClientId(),
-                            "clientSecret", properties.getClientSecret()
-                    ));
+                    .body(new ServiceTokenExchange.Request(properties.getClientId(), properties.getClientSecret()));
             String corrId = MDC.get(CorrelationConstants.CORRELATION_ID_MDC_KEY);
             if (corrId != null && !corrId.isBlank()) {
                 req.header(CorrelationConstants.CORRELATION_ID_HEADER, corrId);
             }
 
-            String raw = req.retrieve().body(String.class);
-            JsonNode root = objectMapper.readTree(raw);
-            JsonNode data = root.path("data");
-            String token = data.path("accessToken").asText(null);
-            long ttl = data.path("expiresInSeconds").asLong(300);
+            ApiResponse<ServiceTokenExchange.Response> response = req.retrieve()
+                    .body(new ParameterizedTypeReference<>() { });
+            ServiceTokenExchange.Response data = response != null && response.success() ? response.data() : null;
+            String token = data == null ? null : data.accessToken();
+            long ttl = data == null || data.expiresInSeconds() == null ? 300 : data.expiresInSeconds();
             if (token == null || token.isBlank()) {
                 throw new InventoryClientException(
                         InventoryClientException.FailureCategory.TRANSIENT_UNAVAILABLE,
@@ -117,7 +112,7 @@ public class ServiceTokenClient {
                     : InventoryClientException.FailureCategory.TRANSIENT_UNAVAILABLE;
             log.error("Service token acquisition failed [status={}]", code);
             throw new InventoryClientException(cat, ErrorCode.DOWNSTREAM_UNAVAILABLE, code,
-                    "Unable to authenticate service principal with Auth Service (" + code + ")", ex);
+                    "Unable to authenticate service principal with Auth Service (" + code + ")");
         } catch (ResourceAccessException ex) {
             throw new InventoryClientException(
                     InventoryClientException.FailureCategory.TRANSIENT_UNAVAILABLE,
@@ -133,8 +128,7 @@ public class ServiceTokenClient {
                     InventoryClientException.FailureCategory.TRANSIENT_UNAVAILABLE,
                     ErrorCode.DOWNSTREAM_UNAVAILABLE,
                     502,
-                    "Failed parsing service token response: " + ex.getMessage(),
-                    ex
+                    "Failed parsing service token response"
             );
         }
     }

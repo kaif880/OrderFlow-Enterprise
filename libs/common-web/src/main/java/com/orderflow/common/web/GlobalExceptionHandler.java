@@ -65,7 +65,7 @@ public class GlobalExceptionHandler {
             HttpServletRequest request
     ) {
         List<FieldErrorDetail> fieldErrors = ex.getConstraintViolations().stream()
-                .map(v -> new FieldErrorDetail(v.getPropertyPath().toString(), v.getMessage(), v.getInvalidValue()))
+                .map(v -> new FieldErrorDetail(v.getPropertyPath().toString(), v.getMessage(), null))
                 .toList();
         ApiError error = ApiError.validation(ErrorCode.VALIDATION_ERROR.getDefaultMessage(), fieldErrors);
         return ResponseEntity.status(HttpStatus.BAD_REQUEST)
@@ -111,7 +111,7 @@ public class GlobalExceptionHandler {
         return new FieldErrorDetail(
                 fieldError.getField(),
                 fieldError.getDefaultMessage(),
-                fieldError.getRejectedValue()
+                null
         );
     }
 }
