@@ -39,14 +39,26 @@ jobs:
           fi
           chmod +x ./mvnw
           docker info --format '{{.ServerVersion}}'
+          properties=.mvn/wrapper/maven-wrapper.properties
+          url=$(sed -n 's/^wrapperUrl=//p' "$properties")
+          checksum=$(sed -n 's/^wrapperSha256Sum=//p' "$properties")
+          [[ "$url" == https://repo.maven.apache.org/maven2/org/apache/maven/wrapper/* ]]
+          [[ "$checksum" =~ ^[0-9a-f]{64}$ ]]
+          download=$(mktemp)
+          trap 'rm -f "$download"' EXIT
+          curl --fail --silent --show-error --retry 3 --retry-all-errors --max-time 30 \
+            --proto '=https' --output "$download" "$url"
+          printf '%s  %s\n' "$checksum" "$download" | sha256sum --check
+          install -m 0644 "$download" .mvn/wrapper/maven-wrapper.jar
           ./mvnw --version
       - name: Verify reactor and generate the runtime SBOM
+        id: reactor
         run: ./mvnw -B -ntp verify org.cyclonedx:cyclonedx-maven-plugin:2.9.3:makeAggregateBom
       - name: Extract test outcomes and coverage
-        if: always()
+        if: ${{ always() && steps.reactor.outcome != 'skipped' }}
         run: python3 scripts/ci-test-report.py .ci-reports/surefire
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        if: always()
+        if: ${{ always() && steps.reactor.outcome != 'skipped' }}
         with:
           name: backend-test-and-coverage
           path: |

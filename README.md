@@ -130,7 +130,7 @@ Run the backend tests with Java 21 and an available Docker engine using `./mvnw 
 
 ## Delivery and limits
 
-GitHub Actions checks the Linux wrapper, runs Java and frontend tests, produces JaCoCo and sanitized JUnit reports, checks secrets and runtime dependencies, then builds seven images and prepares a checksummed archive. Hosted workflow execution remains pending. The deployment was verified locally.
+GitHub Actions checks the Linux wrapper, runs Java and frontend tests, produces JaCoCo and sanitized JUnit reports, checks secrets and runtime dependencies, then builds seven images and prepares a checksummed archive. The deployment was verified locally. [Hosted workflow runs](https://github.com/kaif880/OrderFlow-Enterprise/actions)
 
 Payments and notification delivery use simulated providers. The deployment runs on one Docker host with local volumes. External HTTPS, alert delivery, retention, and capacity planning need environment-specific setup. CSV export covers the current authorized page, and global record search covers order references. A supported Spring upgrade, external provider integration, and high-availability deployment are future work.
 
