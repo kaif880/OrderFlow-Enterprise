@@ -1,183 +1,139 @@
-# OrderFlow Enterprise — Distributed Order & Inventory Management System
+# OrderFlow Enterprise
 
-OrderFlow Enterprise is a production-oriented distributed microservices platform built with **Java 21**, **Spring Boot 3.4**, **Spring Cloud Gateway**, **PostgreSQL**, **Redis**, **RabbitMQ**, and a **React + TypeScript + Tailwind CSS** operational console.
+OrderFlow coordinates fulfillment across warehouses, inventory, orders, and payments. It gives operations teams a single console to see available stock, identify orders ready for fulfillment, and resolve failures. The platform persists each workflow step so a broker interruption or repeated request can be recovered without double-reserving stock or applying a payment twice.
 
-> **Current stage:** Phase 8 — Enterprise Operations Dashboard. The console presents live orders, inventory, payment, Saga, incident, and service data according to the operator’s role. It includes responsive navigation, light and dark themes, authorized search, notifications, configurable ledgers, and audited recovery.
+**Stack** · Java 21, Spring Boot 3.5.16, Spring Cloud Gateway 4.3.5, Spring Security, PostgreSQL 16, Redis 7.4, RabbitMQ, React 18, TypeScript, Vite, Tailwind CSS, Nginx, Docker Compose, Prometheus, and Grafana.
 
-## Architecture Overview
+## Operations console
+
+The screenshots show the app running against isolated fixture data. The desktop capture comes from the Phase 8 run. The tablet and mobile captures come from the final audit.
+
+![Desktop operations overview with order, inventory, and service health panels](docs/screenshots/phase08-overview-desktop.png)
+
+| Tablet payment ledger | Mobile dark overview |
+| --- | --- |
+| ![Payment ledger on a tablet viewport](docs/screenshots/phase12-payments-tablet.png) | ![Operations overview in dark mode on a mobile viewport](docs/screenshots/phase12-overview-mobile.png) |
+
+[Design system](docs/DESIGN_SYSTEM.md) · [Frontend architecture](docs/FRONTEND_ARCHITECTURE.md) · [Grafana overview](docs/screenshots/phase09-grafana-overview.png)
+
+## Architecture
 
 ```mermaid
 flowchart LR
-    UI["Operations Console (React + TS :5174)"] --> GW["API Gateway (Spring Cloud Gateway :8080)"]
-    GW --> AUTH["Auth Service (:8081)"]
-    GW --> ORDER["Order Service (:8082)"]
-    GW --> INV["Inventory Service (:8083)"]
-    GW --> PAY["Payment Service (:8084)"]
-    GW --> NOTIF["Notification Service (:8085)"]
-
-    AUTH --> DB_AUTH[("PostgreSQL orderflow_auth :5434")]
-    ORDER --> DB_ORDER[("PostgreSQL orderflow_orders :5434")]
-    INV --> DB_INV[("PostgreSQL orderflow_inventory :5434")]
-    PAY --> DB_PAY[("PostgreSQL orderflow_payments :5434")]
-    NOTIF --> DB_NOTIF[("PostgreSQL orderflow_notifications :5434")]
-
-    GW --> REDIS[("Redis :6380")]
-    AUTH --> REDIS
-    ORDER --> REDIS
-    INV --> REDIS
-    PAY --> REDIS
-    NOTIF --> REDIS
-
-    ORDER -.-> RMQ["RabbitMQ (:5673 / UI :15673)"]
-    INV -.-> RMQ
-    PAY -.-> RMQ
-    NOTIF -.-> RMQ
+    UI["React console"] --> EDGE["Nginx reverse proxy"]
+    EDGE --> GW["Spring Cloud Gateway"]
+    GW --> AUTH["Auth"]
+    GW --> ORD["Order"]
+    GW --> INV["Inventory"]
+    GW --> PAY["Payment"]
+    GW --> NOTIF["Notification"]
+    AUTH --> AUTHDB[("Auth DB")]
+    ORD --> ORDDB[("Order DB")]
+    INV --> INVDB[("Inventory DB")]
+    PAY --> PAYDB[("Payment DB")]
+    NOTIF --> NOTIFDB[("Notification DB")]
+    AUTH --> REDIS[("Redis sessions and revocation")]
+    GW --> REDIS
+    ORD <--> MQ["RabbitMQ"]
+    INV <--> MQ
+    PAY <--> MQ
+    MQ --> NOTIF
+    PROM["Prometheus, optional"] -.->|Actuator and broker metrics| GW
+    PROM -.-> MQ
+    GRAF["Grafana, optional"] --> PROM
 ```
 
-## Service & Port Matrix (Isolated from NexusRAG)
+| Application | Responsibility | Data ownership |
+| --- | --- | --- |
+| API Gateway | Routing, JWT and role checks, correlation IDs, circuit-breaker fallbacks | Stateless |
+| Auth | User and role administration, signing, session rotation, service credentials, audit | Auth database |
+| Order | Customers, order ledger, authoritative Saga state, incident recovery | Order database |
+| Inventory | Catalog, warehouses, stock, reservation expiry, stock movements | Inventory database |
+| Payment | Simulated authorization and capture, idempotent refunds, transaction ledger | Payment database |
+| Notification | Event-driven fulfillment notifications and delivery history | Notification database |
 
-| Component | Technology | Host Port | Data Ownership |
-| --- | --- | --- | --- |
-| Operations Console | React 18, TypeScript, Vite, Tailwind | `5174` | Stateless UI |
-| API Gateway | Spring Cloud Gateway (WebFlux) | `8080` | Stateless Edge |
-| Auth Service | Spring Boot MVC, Security, JPA, Redis | `8081` | `orderflow_auth` |
-| Order Service | Spring Boot MVC, JPA, Redis, RabbitMQ | `8082` | `orderflow_orders` |
-| Inventory Service | Spring Boot MVC, JPA, Redis, RabbitMQ | `8083` | `orderflow_inventory` |
-| Payment Service | Spring Boot MVC, JPA, RabbitMQ | `8084` | `orderflow_payments` |
-| Notification Service | Spring Boot MVC, JPA, RabbitMQ | `8085` | `orderflow_notifications` |
-| PostgreSQL 16 | `postgres:16.8-alpine` | `5434` | 5 isolated DBs & roles |
-| Redis 7 | `redis:7.4.2-alpine` | `6380` | Cache & distributed locks |
-| RabbitMQ 3.13 | `rabbitmq:3.13.7-management-alpine` | `5673` / `15673` | Durable async Saga & domain events |
+One PostgreSQL instance hosts five databases with distinct service roles. Flyway manages each schema. Inventory takes pessimistic locks on stock rows and applies quantity changes transactionally. Order and Payment use idempotency keys, uniqueness constraints, persisted intents, and explicit state transitions for duplicate requests and recovery.
 
-## Repository Structure
+## Order lifecycle
 
-```text
-orderflow-enterprise/
-├── .github/workflows/ci.yml
-├── docs/
-│   ├── API_CONVENTIONS.md
-│   ├── ARCHITECTURE.md
-│   ├── AUTHENTICATION_FLOW.md
-│   ├── EVENT_ARCHITECTURE.md
-│   ├── EVENT_CONTRACTS.md
-│   ├── FAILURE_RECOVERY.md
-│   ├── INVENTORY_API.md
-│   ├── INVENTORY_ARCHITECTURE.md
-│   ├── LOCAL_SETUP.md
-│   ├── ORDER_API.md
-│   ├── ORDER_ARCHITECTURE.md
-│   ├── ORDER_STATE_MACHINE.md
-│   ├── OUTBOX_INBOX_PATTERN.md
-│   ├── PAYMENT_API.md
-│   ├── PAYMENT_ARCHITECTURE.md
-│   ├── PAYMENT_STATE_MACHINE.md
-│   ├── PHASE_01_REPORT.md
-│   ├── PHASE_02_REPORT.md
-│   ├── PHASE_03_REPORT.md
-│   ├── PHASE_04_REPORT.md
-│   ├── PHASE_05_REPORT.md
-│   ├── PHASE_06_REPORT.md
-│   ├── RBAC_MATRIX.md
-│   ├── ROADMAP.md
-│   ├── SAGA_ORCHESTRATION.md
-│   ├── SECURITY_ARCHITECTURE.md
-│   └── STOCK_RESERVATION_FLOW.md
-├── frontend/
-├── gateway/
-├── infrastructure/
-│   ├── postgres/init-databases.sh
-│   └── README.md
-├── libs/
-│   ├── common-contract/
-│   └── common-web/
-├── monitoring/
-│   ├── prometheus/prometheus.yml
-│   └── README.md
-├── scripts/
-│   ├── check-secrets.ps1
-│   ├── init-env.ps1
-│   ├── start-infra.ps1
-│   └── verify-health.ps1
-├── services/
-│   ├── auth-service/
-│   ├── inventory-service/
-│   ├── notification-service/
-│   ├── order-service/
-│   └── payment-service/
-├── .env.example
-├── .gitignore
-├── docker-compose.yml
-└── pom.xml
+```mermaid
+sequenceDiagram
+    actor Operator
+    participant Order as Order and Saga
+    participant Inventory
+    participant Payment
+    participant Notify as Notification
+    Operator->>Order: Create order with idempotency key
+    Order-->>Inventory: Reserve stock via outbox and RabbitMQ
+    Inventory-->>Order: Reserved or rejected
+    alt Stock reserved
+        Operator->>Payment: Capture simulated payment
+        Payment-->>Order: Payment captured
+        Order-->>Inventory: Confirm reservation
+        alt Inventory confirmed
+            Inventory-->>Order: Confirmation complete
+            Order-->>Notify: Order confirmed
+        else Confirmation cannot complete
+            Inventory-->>Order: Confirmation failed
+            Order-->>Payment: Request compensating refund
+            Payment-->>Order: Refund outcome
+        end
+    else Stock rejected
+        Order->>Order: Record inventory failure
+    end
 ```
 
-## Quick Start (Windows PowerShell)
+Outbox writes commit with business state. Publishers use broker confirms, and inbox records deduplicate deliveries alongside consumer processing. State guards handle late events. Exhausted retries go to dead-letter queues. Operators can inspect incidents, replay eligible work, and verify the audit history.
 
-See [LOCAL_SETUP.md](docs/LOCAL_SETUP.md) for complete setup instructions, Maven Wrapper usage, Docker prerequisites, and coexistence details alongside NexusRAG.
+[Order state machine](docs/ORDER_STATE_MACHINE.md) · [Saga orchestration](docs/SAGA_ORCHESTRATION.md) · [Outbox and inbox](docs/OUTBOX_INBOX_PATTERN.md) · [Failure recovery](docs/FAILURE_RECOVERY.md)
+
+## Security and observability
+
+- Auth issues short-lived RS256 JWTs. Refresh sessions rotate through HttpOnly cookies with CSRF verification, and Redis enforces revocation. Gateway and services check permissions independently. Order and Payment receive scoped service tokens for internal requests.
+- The console supports Admin, Operations Manager, Inventory Manager, Finance Manager, and Viewer. The API remains authoritative for every read, mutation, export, and recovery action.
+- Metrics use a dedicated scrape credential and private networking. The release proxy keeps Actuator, internal APIs, and broker management off public routes. Seven Grafana dashboards cover service health, resources, messaging, Sagas, payment, and recovery. Alert thresholds are development defaults.
+
+[Role matrix](docs/RBAC_MATRIX.md) · [Security architecture](docs/SECURITY_ARCHITECTURE.md) · [Metrics catalog](docs/METRICS_CATALOG.md) · [Alerting runbook](docs/ALERTING_RUNBOOK.md)
+
+## Verified results
+
+| Evidence | Result |
+| --- | --- |
+| Linux backend regression | 94 passed, including real PostgreSQL and RabbitMQ Testcontainers, with zero skips |
+| Frontend regression | 13 passed. TypeScript, ESLint, and production build passed |
+| Java coverage | 69.36% lines and 42.41% branches across the measured modules |
+| Monitoring | Seven live scrape targets, seven provisioned dashboards, 22 alert firing and recovery cases |
+| Recovery drill | Five PostgreSQL databases restored to an isolated project and checked against the source |
+| Historical local benchmark | 295 timed requests succeeded. Order listing at 15 concurrent clients reached 106.13 requests/s with 290.14 ms p95 |
+| Historical stock contention | Ten of 20 competing orders reserved stock and ten reached inventory failure. Available stock ended at zero with no oversell |
+
+The benchmark used local fixtures in Phase 7. The verification report identifies reused evidence, test scope, and figures from the final audit.
+
+[Benchmark workload and results](docs/PHASE_07_REPORT.md#live-performance-benchmark) · [Phase 11 evidence](docs/PHASE_11_REPORT.md) · [Final audit](docs/PHASE_12_REPORT.md)
+
+## Run locally
+
+Install Docker with Compose 2.24.4 or later and PowerShell 7. Allow at least 3 GiB of Docker memory for the stack with monitoring. Run from the repository root.
 
 ```powershell
-# 1. Generate local gitignored .env credentials, RS256 keypair (.local/keys/), and bootstrap admin env
-pwsh ./scripts/init-env.ps1
-
-# 2. Validate & run all backend tests (including Testcontainers PostgreSQL integration tests)
-$env:JAVA_HOME = "C:\OpenJDK-21"
-.\mvnw.cmd -B test
-
-# 3. Install, test, lint & build frontend
-Set-Location frontend
-npm install
-npm test
-npx tsc -b --noEmit
-npm run lint
-npm run build
+pwsh -NoProfile -File scripts/init-env.ps1 -AppendMissing
+$env:ORDERFLOW_DEPLOY_COOKIE_SECURE = 'false'
+pwsh -NoProfile -File scripts/validate-deployment.ps1
+docker compose -f docker-compose.yml -f docker-compose.deploy.yml up -d --build --wait --wait-timeout 240
 ```
 
-## Optional monitoring
+Open the console at **http://127.0.0.1:8074** and use the bootstrap account from the generated local environment. The insecure-cookie setting above applies to HTTP loopback only. For external use, follow the deployment guide for HTTPS and secure cookies.
 
-Phase 9 provisions Prometheus and seven Grafana dashboards with the optional `monitoring` Compose profile. Grafana uses loopback port **3001** and Prometheus remains private. The Admin **Monitoring** workspace links to Grafana and shows live service health. Follow the [observability setup](docs/OBSERVABILITY_ARCHITECTURE.md) to generate local credentials and enable scraping.
+Run the backend tests with Java 21 and an available Docker engine using `./mvnw -B -ntp verify` on Linux or `.\mvnw.cmd -B -ntp verify` on Windows. For the frontend, use Node 22 and run `npm ci`, `npm run test:coverage`, `npm exec -- tsc -b --noEmit`, `npm run lint`, and `npm run build` in `frontend/`.
 
-## Container deployment
+[Host development](docs/LOCAL_SETUP.md) · [Deployment and optional monitoring](docs/DEPLOYMENT_GUIDE.md) · [Backup and restore](docs/BACKUP_RESTORE.md)
 
-The release Compose stack builds all six Java services and serves the React console behind the loopback Nginx proxy on port **8074**. It uses separate named volumes and supports optional private monitoring. See the [deployment guide](docs/DEPLOYMENT_GUIDE.md) for environment validation and external HTTPS configuration.
+## Delivery and limits
 
-## Documentation Index
+GitHub Actions checks the Linux wrapper, runs Java and frontend tests, produces JaCoCo and sanitized JUnit reports, checks secrets and runtime dependencies, then builds seven images and prepares a checksummed archive. Hosted workflow execution remains pending. The deployment was verified locally.
 
-- [Architecture Specification](docs/ARCHITECTURE.md)
-- [Payment Architecture (Phase 5)](docs/PAYMENT_ARCHITECTURE.md)
-- [Payment State Machine & Recovery (Phase 5)](docs/PAYMENT_STATE_MACHINE.md)
-- [Payment & Refund REST API Reference (Phase 5)](docs/PAYMENT_API.md)
-- [Order Processing Architecture (Phase 4)](docs/ORDER_ARCHITECTURE.md)
-- [Order State Machine & Orchestration Flows](docs/ORDER_STATE_MACHINE.md)
-- [Order & Customer REST API Reference](docs/ORDER_API.md)
-- [Inventory Architecture (Phase 3)](docs/INVENTORY_ARCHITECTURE.md)
-- [Concurrent Stock Reservation Flow](docs/STOCK_RESERVATION_FLOW.md)
-- [Inventory REST API Reference](docs/INVENTORY_API.md)
-- [Security Architecture (Phase 2)](docs/SECURITY_ARCHITECTURE.md)
-- [RBAC Permission Matrix](docs/RBAC_MATRIX.md)
-- [Authentication & Session Flows](docs/AUTHENTICATION_FLOW.md)
-- [Delivery Roadmap](docs/ROADMAP.md)
-- [Failure Recovery and Audited Replay](docs/FAILURE_RECOVERY.md)
-- [Local Setup Guide](docs/LOCAL_SETUP.md)
-- [API & Error Conventions](docs/API_CONVENTIONS.md)
-- [Phase 1 Verification Report](docs/PHASE_01_REPORT.md)
-- [Phase 2 Verification Report](docs/PHASE_02_REPORT.md)
-- [Phase 3 Verification Report](docs/PHASE_03_REPORT.md)
-- [Phase 4 Verification Report](docs/PHASE_04_REPORT.md)
-- [Phase 5 Verification Report](docs/PHASE_05_REPORT.md)
-- [Phase 6 Verification Report](docs/PHASE_06_REPORT.md)
-- [Phase 7 Verification Report](docs/PHASE_07_REPORT.md)
-- [Design System](docs/DESIGN_SYSTEM.md)
-- [Frontend Architecture](docs/FRONTEND_ARCHITECTURE.md)
-- [Phase 8 Verification Report](docs/PHASE_08_REPORT.md)
-- [Observability Architecture and Setup](docs/OBSERVABILITY_ARCHITECTURE.md)
-- [Metrics Catalog](docs/METRICS_CATALOG.md)
-- [Alerting Runbook](docs/ALERTING_RUNBOOK.md)
-- [Phase 9 Verification Report](docs/PHASE_09_REPORT.md)
-- [Testing Strategy](docs/TESTING_STRATEGY.md)
-- [Test Coverage Report](docs/TEST_COVERAGE_REPORT.md)
-- [Security Verification](docs/SECURITY_VERIFICATION.md)
-- [Phase 10 Verification Report](docs/PHASE_10_REPORT.md)
-- [Deployment Guide](docs/DEPLOYMENT_GUIDE.md)
-- [CI/CD Architecture](docs/CI_CD_ARCHITECTURE.md)
-- [PostgreSQL Backup and Restore](docs/BACKUP_RESTORE.md)
-- [Operations Runbook](docs/OPERATIONS_RUNBOOK.md)
-- [Phase 11 Verification Report](docs/PHASE_11_REPORT.md)
+Payments and notification delivery use simulated providers. The deployment runs on one Docker host with local volumes. External HTTPS, alert delivery, retention, and capacity planning need environment-specific setup. CSV export covers the current authorized page, and global record search covers order references. A supported Spring upgrade, external provider integration, and high-availability deployment are future work.
+
+[CI/CD architecture](docs/CI_CD_ARCHITECTURE.md) · [Operations runbook](docs/OPERATIONS_RUNBOOK.md) · [Release checklist](docs/RELEASE_CHECKLIST.md) · [Phase reports](docs/ROADMAP.md)
+
+Copyright is reserved. See [LICENSE](LICENSE).

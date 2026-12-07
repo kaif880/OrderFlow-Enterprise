@@ -41,7 +41,7 @@
 - Multi-stage service Dockerfiles and end-to-end Docker Compose runtime verification
 - Comprehensive load testing and final interview readiness audit
 
-## Delivery Status After the Phase 6 Checkpoint
+## Phase reports and delivery status
 
 The [Phase 1](PHASE_01_REPORT.md), [Phase 2](PHASE_02_REPORT.md), [Phase 3](PHASE_03_REPORT.md),
 [Phase 4](PHASE_04_REPORT.md), [Phase 5](PHASE_05_REPORT.md), and [Phase 6](PHASE_06_REPORT.md) reports
@@ -52,4 +52,4 @@ record the delivered scope. Checkpoint `a902401` completed Phase 6 with RabbitMQ
 - **Phase 9 — Prometheus and Grafana Observability.** See the [Phase 9 verification report](PHASE_09_REPORT.md).
 - **Phase 10 — Advanced Automated Testing.** See the [Phase 10 verification report](PHASE_10_REPORT.md).
 - **Phase 11 — DevOps and CI/CD.** See the [Phase 11 verification report](PHASE_11_REPORT.md) for the Linux Maven Wrapper fix, release images, pipeline, and deployment evidence.
-- **Phase 12 — Final Enterprise Audit.** Pending.
+- **Phase 12 — Final Enterprise Audit and Portfolio Release.** See the [final audit](PHASE_12_REPORT.md) and [release checklist](RELEASE_CHECKLIST.md).

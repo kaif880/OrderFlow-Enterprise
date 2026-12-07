@@ -9,8 +9,8 @@ target/
 
 # Environment & Secrets (NEVER commit secrets)
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
 *.pem
 *.key
 *.p12
@@ -38,3 +38,8 @@ Thumbs.db
 .local/
 logs/
 tmp/
+*.dump
+*.sqlite
+*.sqlite3
+*.tar.gz
+/release/
